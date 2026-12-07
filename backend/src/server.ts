@@ -1,8 +1,48 @@
+import { execFileSync } from "child_process";
 import fs from "fs";
 import path from "path";
 import { createApp } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
+
+function resolveBackendDir() {
+  const candidates = [
+    path.resolve(__dirname, "../.."),
+    path.resolve(__dirname, ".."),
+    process.cwd(),
+  ];
+  return candidates.find((d) => fs.existsSync(path.join(d, "prisma/schema.prisma"))) ?? candidates[0];
+}
+
+async function ensureDatabaseReady() {
+  if (process.env.AUTO_DB_PUSH === "false") return;
+  if (process.env.NODE_ENV !== "production" && process.env.AUTO_DB_PUSH !== "true") return;
+
+  const backendDir = resolveBackendDir();
+  const prismaBin = path.join(backendDir, "node_modules/prisma/build/index.js");
+  const tsxBin = path.join(backendDir, "node_modules/tsx/dist/cli.mjs");
+
+  try {
+    if (fs.existsSync(prismaBin)) {
+      console.log("Menjalankan prisma db push otomatis...");
+      execFileSync(process.execPath, [prismaBin, "db", "push", "--skip-generate"], {
+        cwd: backendDir,
+        stdio: "inherit",
+      });
+    }
+
+    const userCount = await prisma.user.count();
+    if (userCount === 0 && fs.existsSync(tsxBin)) {
+      console.log("Database masih kosong, menjalankan seed awal...");
+      execFileSync(process.execPath, [tsxBin, path.join(backendDir, "prisma/seed.ts")], {
+        cwd: backendDir,
+        stdio: "inherit",
+      });
+    }
+  } catch (err) {
+    console.error("Gagal sinkronisasi/seed database otomatis:", err);
+  }
+}
 
 function resolveFrontendDir() {
   const candidates = [
@@ -16,6 +56,7 @@ function resolveFrontendDir() {
 }
 
 async function start() {
+  await ensureDatabaseReady();
   let nextHandler: any;
 
   if (process.env.SERVE_FRONTEND === "true") {
