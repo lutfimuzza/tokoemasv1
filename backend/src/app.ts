@@ -17,13 +17,14 @@ import { posRouter } from "./modules/pos.routes";
 import { reportsRouter } from "./modules/reports.routes";
 import { adminRouter } from "./modules/admin.routes";
 import { cmsRouter } from "./modules/cms.routes";
+import { servicesRouter } from "./modules/services.routes";
 
 const isExpressRoute = (p: string) =>
   p === "/api/health" ||
   p === "/api/auth/login" ||
   p === "/api/auth/logout" ||
   p === "/api/auth/me" ||
-  /^\/api\/(settings|master|customers|items|inventory|pos|reports|admin|cms)(\/|$)/.test(p) ||
+  /^\/api\/(settings|master|customers|items|inventory|pos|reports|admin|cms|services)(\/|$)/.test(p) ||
   p.startsWith("/uploads/");
 
 export function createApp(nextHandler?: (req: express.Request, res: express.Response) => unknown) {
@@ -62,6 +63,7 @@ export function createApp(nextHandler?: (req: express.Request, res: express.Resp
   app.use("/api/items", authenticate, auditInterceptor, itemsRouter);
   app.use("/api/inventory", authenticate, auditInterceptor, inventoryRouter);
   app.use("/api/pos", authenticate, auditInterceptor, posRouter);
+  app.use("/api/services", authenticate, auditInterceptor, servicesRouter);
   app.use("/api/reports", authenticate, reportsRouter);
   app.use("/api/admin", authenticate, auditInterceptor, adminRouter);
 

@@ -5,6 +5,7 @@ import {
   Database,
   Gem,
   Globe,
+  History,
   IdCard,
   Image,
   KeyRound,
@@ -26,6 +27,7 @@ import {
   ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Tags,
   Truck,
@@ -33,6 +35,7 @@ import {
   UserRound,
   Users,
   Wallet,
+  Wrench,
   type LucideProps,
 } from "lucide-react";
 
@@ -42,6 +45,7 @@ const ICON_MAP: Record<string, React.ComponentType<LucideProps>> = {
   Database,
   Gem,
   Globe,
+  History,
   IdCard,
   Image,
   KeyRound,
@@ -63,6 +67,7 @@ const ICON_MAP: Record<string, React.ComponentType<LucideProps>> = {
   ShoppingBag,
   ShoppingCart,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Tags,
   Truck,
@@ -70,6 +75,7 @@ const ICON_MAP: Record<string, React.ComponentType<LucideProps>> = {
   UserRound,
   Users,
   Wallet,
+  Wrench,
 };
 
 /** Render icon Lucide berdasarkan nama string dari database (mis. "LayoutDashboard"). */

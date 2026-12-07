@@ -25,6 +25,7 @@ interface Line {
   weight: string;
   qty: string;
   price: string;
+  labor: string;
   deduction: string;
   target: ItemStatus;
 }
@@ -40,12 +41,14 @@ const blank = (): Line => ({
   weight: "",
   qty: "1",
   price: "",
+  labor: "",
   deduction: "",
   target: "READY",
 });
 
 const lineWeight = (l: Line) => (l.mode === "existing" ? Number(l.existing?.weight ?? 0) : Number(l.weight) || 0);
-const sub = (l: Line) => (Number(l.price) || 0) * lineWeight(l) * (Number(l.qty) || 0) - (Number(l.deduction) || 0);
+const sub = (l: Line) =>
+  (Number(l.price) || 0) * lineWeight(l) * (Number(l.qty) || 0) + (Number(l.labor) || 0) - (Number(l.deduction) || 0);
 
 export function SupplierMode() {
   const token = useToken();
@@ -123,6 +126,7 @@ export function SupplierMode() {
                   itemId: l.existing!.id,
                   qty: Number(l.qty),
                   buyPricePerGram: Number(l.price),
+                  labor: Number(l.labor) || 0,
                   deduction: Number(l.deduction) || 0,
                 }
               : {
@@ -132,6 +136,7 @@ export function SupplierMode() {
                   weight: Number(l.weight),
                   qty: Number(l.qty),
                   buyPricePerGram: Number(l.price),
+                  labor: Number(l.labor) || 0,
                   deduction: Number(l.deduction) || 0,
                   targetStatus: l.target,
                 }
@@ -226,10 +231,11 @@ export function SupplierMode() {
               </div>
             )}
 
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Field label="Qty"><Input type="number" min={1} inputMode="numeric" value={l.qty} onChange={(e) => patch(l.key, { qty: e.target.value })} /></Field>
               <Field label="Harga beli / gram"><MoneyInput value={l.price} onValueChange={(v) => patch(l.key, { price: v })} /></Field>
-              <Field label="Potongan"><MoneyInput value={l.deduction} onValueChange={(v) => patch(l.key, { deduction: v })} /></Field>
+              <Field label="Ongkos (+)"><MoneyInput value={l.labor} onValueChange={(v) => patch(l.key, { labor: v })} /></Field>
+              <Field label="Potongan (-)"><MoneyInput value={l.deduction} onValueChange={(v) => patch(l.key, { deduction: v })} /></Field>
             </div>
             {priceWarn && purityObj && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">

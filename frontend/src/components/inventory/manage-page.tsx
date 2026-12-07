@@ -19,9 +19,9 @@ import { ItemThumb } from "@/components/inventory/item-bits";
 type Mode = "in" | "out" | "status";
 
 const MODE_META: Record<Mode, { title: string; hint: string }> = {
-  in: { title: "Barang Masuk", hint: "Tambah stok barang yang sudah terdaftar." },
-  out: { title: "Barang Keluar", hint: "Kurangi stok (rusak, hilang, dipindahkan, dll.)." },
-  status: { title: "Ubah Status Barang", hint: "Mis. CUCI_POLES → READY setelah selesai poles, atau → LEBUR." },
+  in: { title: "Barang Masuk", hint: "Tambah stok barang Etalase atau Cuci/Poles yang sudah terdaftar." },
+  out: { title: "Barang Keluar", hint: "Keluarkan stok dari toko (rusak, hilang, atau pengurangan manual)." },
+  status: { title: "Ubah Status Barang", hint: "Pindahkan Cuci/Poles → Ready, Ready → Cuci/Poles, atau → Lebur (final)." },
 };
 
 const TYPE_LABEL: Record<string, string> = {
@@ -38,11 +38,15 @@ function MovementForm({ mode, onDone, onCancel }: { mode: Mode; onDone: () => vo
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const pickerParams = mode === "out" || mode === "status" ? "inStock=1" : "";
-  const statusOptions = (Object.keys(STATUS_LABEL) as ItemStatus[]).filter((s) => s !== item?.status);
+  const pickerParams = mode === "in" ? "status=READY" : "inStock=1";
+  const isLebur = item?.status === "LEBUR";
+  const statusOptions = isLebur
+    ? []
+    : (Object.keys(STATUS_LABEL) as ItemStatus[]).filter((s) => s !== item?.status);
   const oldW = item ? Number(item.weight) : 0;
   const newW = Number(newWeight);
   const diffW = item && newWeight && newW > 0 ? oldW - newW : 0;
+  const sameWeight = !item || !newWeight || Math.abs(oldW - newW) < 0.0005;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -125,13 +129,34 @@ function MovementForm({ mode, onDone, onCancel }: { mode: Mode; onDone: () => vo
         </div>
       </div>
       {mode === "status" && item && (
-        <p className="rounded-lg bg-primary/10 p-2 text-xs">
-          Jika di status tujuan sudah ada barang dengan seri, kadar, dan berat yang sama, stok akan digabung otomatis tanpa membuat kode baru.
+        isLebur ? (
+          <p className="rounded-lg bg-destructive/10 p-2 text-xs text-destructive">
+            Barang berstatus <b>Lebur</b> bersifat final dan tidak dapat diubah statusnya lagi.
+          </p>
+        ) : toStatus === "LEBUR" ? (
+          <p className="rounded-lg bg-destructive/10 p-2 text-xs text-destructive">
+            Barang yang dilebur akan <b>dikeluarkan dari stok aktif</b> dan otomatis dicatat sebagai <b>Barang Keluar (Lebur)</b>.
+          </p>
+        ) : (
+          <p className="rounded-lg bg-primary/10 p-2 text-xs">
+            {!sameWeight && Number(qty) === item.stock
+              ? `Berat berubah (${gram(oldW)} → ${gram(newW)}): berat & status ${item.code} langsung diperbarui (kode tetap ${item.code}).`
+              : !sameWeight
+                ? `Berat berubah & sebagian stok dipindah: sistem akan membuat kode barang baru dengan berat terbaru.`
+                : Number(qty) === item.stock
+                  ? `Berat sama & seluruh stok dipindah: status ${item.code} langsung diperbarui (kode tetap ${item.code}).`
+                  : `Sebagian stok dipindah: sisa tetap di ${item.code}, yang dipindah masuk ke status tujuan.`}
+          </p>
+        )
+      )}
+      {mode === "in" && isLebur && (
+        <p className="rounded-lg bg-destructive/10 p-2 text-xs text-destructive">
+          Barang berstatus <b>Lebur</b> tidak dapat dimasukkan kembali ke stok.
         </p>
       )}
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button type="button" variant="outline" onClick={onCancel}>Batal</Button>
-        <Button type="submit" disabled={saving}>
+        <Button type="submit" disabled={saving || (mode !== "out" && isLebur)}>
           {saving && <Loader2 className="animate-spin" />}
           Simpan
         </Button>
@@ -145,6 +170,7 @@ export function ManagePage() {
   const token = session?.accessToken ?? "";
   const [mode, setMode] = useState<Mode | null>(null);
   const [type, setType] = useState("");
+  const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
   const [rows, setRows] = useState<any[]>([]);
   const [meta, setMeta] = useState({ total: 0, pageSize: 10 });
@@ -154,7 +180,7 @@ export function ManagePage() {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await apiFetch(`/inventory/movements?page=${page}&pageSize=10&type=${type}`, token);
+      const res = await apiFetch(`/inventory/movements?page=${page}&pageSize=10&type=${type}&status=${status}`, token);
       setRows(res.data);
       setMeta(res.meta);
     } catch (e) {
@@ -162,7 +188,7 @@ export function ManagePage() {
     } finally {
       setLoading(false);
     }
-  }, [token, page, type]);
+  }, [token, page, type, status]);
 
   useEffect(() => {
     load();
@@ -186,12 +212,18 @@ export function ManagePage() {
         <Button size="lg" variant="outline" onClick={() => setMode("status")}><Repeat /> Ubah Status</Button>
       </div>
 
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-semibold">Riwayat Mutasi</h2>
-        <Select className="max-w-44" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
-          <option value="">Semua jenis</option>
-          {Object.entries(TYPE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </Select>
+        <div className="flex flex-wrap gap-2">
+          <Select className="w-40" value={type} onChange={(e) => { setType(e.target.value); setPage(1); }}>
+            <option value="">Semua jenis</option>
+            {Object.entries(TYPE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+          <Select className="w-44" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">Semua status</option>
+            {Object.entries(STATUS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </Select>
+        </div>
       </div>
 
       <Card className="overflow-hidden">
@@ -199,7 +231,7 @@ export function ManagePage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                {["Waktu", "Barang", "Jenis", "Qty", "Status", "Operator", "Catatan"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
+                {["Waktu", "Barang", "Jenis", "Qty", "Berat", "Status", "Operator", "Catatan"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -209,11 +241,17 @@ export function ManagePage() {
                   <td className="px-4 py-2.5">
                     <div className="flex items-center gap-2">
                       <ItemThumb image={r.item.image} className="size-9" />
-                      <div><div className="font-medium">{r.item.code}</div><div className="text-xs text-muted-foreground">{r.item.series}</div></div>
+                      <div>
+                        <div className="font-medium">{r.item.code}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {r.item.series}{r.item.purity?.code ? ` · ${r.item.purity.code}` : ""}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="px-4 py-2.5"><Badge tone={r.type === "MASUK" || r.type === "PEMBELIAN" ? "green" : r.type === "UBAH_STATUS" ? "gold" : "muted"}>{TYPE_LABEL[r.type]}</Badge></td>
                   <td className="px-4 py-2.5 font-medium">{r.qty}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-medium">{gram(Number(r.item.weight ?? 0) * r.qty)}</td>
                   <td className="px-4 py-2.5 text-xs">{statusText(r)}</td>
                   <td className="px-4 py-2.5">{r.user.name}</td>
                   <td className="px-4 py-2.5 text-muted-foreground">{r.note ?? "-"}</td>
@@ -229,7 +267,10 @@ export function ManagePage() {
                 <span className="font-medium">{r.item.code} · {r.item.series}</span>
                 <Badge tone={r.type === "MASUK" || r.type === "PEMBELIAN" ? "green" : r.type === "UBAH_STATUS" ? "gold" : "muted"}>{TYPE_LABEL[r.type]}</Badge>
               </div>
-              <div className="flex justify-between text-muted-foreground"><span>{fmtDate(r.createdAt)}</span><span>Qty {r.qty}</span></div>
+              <div className="flex justify-between text-muted-foreground">
+                <span>{fmtDate(r.createdAt)}</span>
+                <span>Qty {r.qty} · {gram(Number(r.item.weight ?? 0) * r.qty)}</span>
+              </div>
               <div className="text-xs">{statusText(r)} · {r.user.name}</div>
               {r.note && <div className="text-xs text-muted-foreground">{r.note}</div>}
             </div>

@@ -68,11 +68,37 @@ async function ensureNewMenus() {
     }
   };
 
+  const ensureTop = async (name: string, icon: string, pathVal: string, sortOrder: number) => {
+    const superRole = await prisma.role.findUnique({ where: { code: "SUPERADMIN" } });
+    const existing = await prisma.menu.findFirst({ where: { path: pathVal } });
+    if (existing) {
+      if (existing.parentId !== null) {
+        await prisma.menu.update({ where: { id: existing.id }, data: { parentId: null, name, icon, sortOrder } });
+      }
+      return;
+    }
+    const created = await prisma.menu.create({ data: { name, icon, path: pathVal, parentId: null, sortOrder } });
+    if (superRole) {
+      await prisma.roleMenu.createMany({ data: [{ roleId: superRole.id, menuId: created.id }], skipDuplicates: true });
+    }
+  };
+
   await ensureChild("Transaksi", "Receipt", 30, "Transaksi Web", "Globe", "/penjualan/web", 30);
+  await ensureTop("Layanan", "Wrench", "/layanan", 35);
+  await ensureChild("Inventori", "Gem", 40, "Kelola Cucian", "Sparkles", "/inventori/cucian", 25);
+  await ensureChild("Inventori", "Gem", 40, "Histori Barang", "History", "/inventori/histori", 30);
   await ensureChild("CRM", "Users", 50, "WhatsApp Template", "MessageSquareText", "/crm/whatsapp-template", 40);
   await ensureChild("CMS", "Globe", 55, "Pengaturan Front Store", "SlidersHorizontal", "/cms/pengaturan", 10);
   await ensureChild("CMS", "Globe", 55, "Banner", "Image", "/cms/banner", 20);
   await ensureChild("CMS", "Globe", 55, "Produk", "Package", "/cms/produk", 30);
+  await ensureChild("Data Master", "Database", 60, "Jenis Layanan", "Wrench", "/master/jenis-layanan", 35);
+
+  const stCount = await prisma.serviceType.count();
+  if (stCount === 0) {
+    for (const [code, name] of [["PRW", "Perawatan"], ["PRB", "Perbaikan"], ["CUC", "Cuci"]]) {
+      await prisma.serviceType.upsert({ where: { code }, update: {}, create: { code, name } });
+    }
+  }
 }
 
 function resolveFrontendDir() {

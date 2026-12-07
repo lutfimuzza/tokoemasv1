@@ -54,6 +54,13 @@ enum WebOrderStatus {
   BATAL
 }
 
+enum ServiceStatus {
+  PROSES
+  SELESAI
+  DIAMBIL
+  BATAL
+}
+
 // ============ CABANG & AUTH, ROLE, MENU ============
 model Branch {
   id        String   @id @default(cuid())
@@ -70,6 +77,7 @@ model Branch {
   movements StockMovement[]
   sales     Sale[]
   purchases Purchase[]
+  services  ServiceOrder[]
   auditLogs AuditLog[]
 
   @@map("branches")
@@ -130,6 +138,7 @@ model User {
   auditLogs AuditLog[]
   sales     Sale[]
   purchases Purchase[]
+  services  ServiceOrder[]
   movements StockMovement[]
 
   @@index([roleId])
@@ -183,12 +192,13 @@ model CustomerType {
 }
 
 model ItemType {
-  id        String   @id @default(cuid())
-  code      String   @unique @db.VarChar(20)
-  name      String   @db.VarChar(100)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id        String         @id @default(cuid())
+  code      String         @unique @db.VarChar(20)
+  name      String         @db.VarChar(100)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
   items     Item[]
+  services  ServiceOrder[]
 
   @@map("item_types")
 }
@@ -220,26 +230,28 @@ model Supplier {
 }
 
 model PaymentMethod {
-  id        String      @id @default(cuid())
-  code      String      @unique @db.VarChar(20)
-  name      String      @db.VarChar(100)
+  id        String         @id @default(cuid())
+  code      String         @unique @db.VarChar(20)
+  name      String         @db.VarChar(100)
   type      PaymentType
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
   sales     Sale[]
+  services  ServiceOrder[]
 
   @@map("payment_methods")
 }
 
 model Bank {
-  id            String   @id @default(cuid())
-  code          String   @unique @db.VarChar(20)
-  name          String   @db.VarChar(100)
-  accountNumber String   @db.VarChar(50)
-  accountHolder String   @db.VarChar(100)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id            String         @id @default(cuid())
+  code          String         @unique @db.VarChar(20)
+  name          String         @db.VarChar(100)
+  accountNumber String         @db.VarChar(50)
+  accountHolder String         @db.VarChar(100)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
   sales         Sale[]
+  services      ServiceOrder[]
 
   @@map("banks")
 }
@@ -258,6 +270,7 @@ model Customer {
   customerType   CustomerType @relation(fields: [customerTypeId], references: [id])
   sales          Sale[]
   purchases      Purchase[]
+  services       ServiceOrder[]
   webOrders      WebOrder[]
 
   @@index([customerTypeId])
@@ -266,23 +279,26 @@ model Customer {
 
 // ============ INVENTORI ============
 model Item { // Stok Barang (per seri, per cabang)
-  id          String     @id @default(cuid())
-  branchId    String?
-  code        String     @unique @db.VarChar(50) // [Kadar]+[JenisBarang]+[Unik]
-  series      String     @db.VarChar(100)
-  image       String?    @db.VarChar(255)
-  itemTypeId  String
-  purityId    String
-  weight      Decimal    @db.Decimal(10, 3)
-  stock       Int        @default(0)
-  totalWeight Decimal    @default(0) @db.Decimal(12, 3) // stock * weight
-  status      ItemStatus @default(READY)
-  cmsVisible  Boolean    @default(true)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  branch      Branch?    @relation(fields: [branchId], references: [id])
-  itemType    ItemType   @relation(fields: [itemTypeId], references: [id])
-  purity      Purity     @relation(fields: [purityId], references: [id])
+  id           String     @id @default(cuid())
+  branchId     String?
+  sourceItemId String?
+  code         String     @unique @db.VarChar(50) // [Kadar]+[JenisBarang]+[Unik]
+  series       String     @db.VarChar(100)
+  image        String?    @db.VarChar(255)
+  itemTypeId   String
+  purityId     String
+  weight       Decimal    @db.Decimal(10, 3)
+  stock        Int        @default(0)
+  totalWeight  Decimal    @default(0) @db.Decimal(12, 3) // stock * weight
+  status       ItemStatus @default(READY)
+  cmsVisible   Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  branch       Branch?    @relation(fields: [branchId], references: [id])
+  sourceItem   Item?      @relation("ItemLaundrySource", fields: [sourceItemId], references: [id], onDelete: SetNull)
+  laundryItems Item[]     @relation("ItemLaundrySource")
+  itemType     ItemType   @relation(fields: [itemTypeId], references: [id])
+  purity       Purity     @relation(fields: [purityId], references: [id])
 
   movements     StockMovement[]
   saleItems     SaleItem[]
@@ -290,6 +306,7 @@ model Item { // Stok Barang (per seri, per cabang)
   webOrderItems WebOrderItem[]
 
   @@index([branchId])
+  @@index([sourceItemId])
   @@index([itemTypeId])
   @@index([purityId])
   @@index([status])
@@ -410,8 +427,9 @@ model PurchaseItem {
   weight         Decimal    @db.Decimal(10, 3)
   qty            Int        @default(1)
   buyPricePerGram Decimal   @db.Decimal(15, 2)
-  deduction      Decimal    @default(0) @db.Decimal(15, 2) // potongan
-  subtotal       Decimal    @db.Decimal(15, 2) // (harga*berat*qty)-potongan
+  labor          Decimal    @default(0) @db.Decimal(15, 2) // ongkos (+)
+  deduction      Decimal    @default(0) @db.Decimal(15, 2) // potongan (-)
+  subtotal       Decimal    @db.Decimal(15, 2) // (harga*berat*qty)+ongkos-potongan
   targetStatus   ItemStatus @default(CUCI_POLES)
   purchase       Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   item           Item       @relation(fields: [itemId], references: [id])
@@ -497,6 +515,51 @@ model WebOrderItem {
   @@index([webOrderId])
   @@index([itemId])
   @@map("web_order_items")
+}
+
+// ============ LAYANAN (DILUAR STOK BARANG) ============
+model ServiceType {
+  id        String         @id @default(cuid())
+  code      String         @unique @db.VarChar(20)
+  name      String         @db.VarChar(100)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  services  ServiceOrder[]
+
+  @@map("service_types")
+}
+
+model ServiceOrder {
+  id              String        @id @default(cuid())
+  serviceNo       String        @unique @db.VarChar(40)
+  branchId        String?
+  serviceTypeId   String
+  itemTypeId      String
+  customerId      String?
+  paymentMethodId String
+  bankId          String?
+  userId          String
+  weight          Decimal       @db.Decimal(10, 3)
+  fee             Decimal       @db.Decimal(15, 2)
+  status          ServiceStatus @default(PROSES)
+  photo           String?       @db.VarChar(255)
+  note            String?       @db.VarChar(255)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  branch        Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  serviceType   ServiceType   @relation(fields: [serviceTypeId], references: [id])
+  itemType      ItemType      @relation(fields: [itemTypeId], references: [id])
+  customer      Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  paymentMethod PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  bank          Bank?         @relation(fields: [bankId], references: [id], onDelete: SetNull)
+  user          User          @relation(fields: [userId], references: [id])
+
+  @@index([branchId])
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@index([serviceTypeId])
+  @@map("service_orders")
 }
 
 model PrinterSetting {

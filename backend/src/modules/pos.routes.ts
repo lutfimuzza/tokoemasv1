@@ -289,6 +289,119 @@ posRouter.post(
   })
 );
 
+/* ============================== MODE BUYBACK NOTA LAMA ============================== */
+const buybackManualBody = z.object({
+  customerId: z.string().optional().nullable(),
+  oldInvoiceNo: optStr(60),
+  note: optStr(255),
+  items: z
+    .array(
+      z.object({
+        series: z.string().trim().min(1, "Seri wajib diisi").max(100),
+        itemTypeId: z.string().min(1),
+        purityId: z.string().min(1),
+        weight: z.coerce.number().positive(),
+        qty: z.coerce.number().int().min(1),
+        buyPricePerGram: num(),
+        deduction: num().default(0),
+        targetStatus: TARGET.default("CUCI_POLES"),
+      })
+    )
+    .min(1, "Tambahkan minimal satu barang"),
+});
+
+posRouter.post(
+  "/buyback-manual",
+  validate({ body: buybackManualBody }),
+  asyncHandler(async (req, res) => {
+    const b = req.body as z.infer<typeof buybackManualBody>;
+    const branchId = await getWriteBranchId(req);
+    const purchase = await retryUnique(() =>
+      prisma.$transaction(async (tx) => {
+        const ptype = await tx.purchaseType.findFirst({ where: { mode: "BUYBACK" } });
+        if (!ptype) throw new HttpError(422, "Master Jenis Pembelian dengan mode Buyback belum dibuat");
+
+        const invoiceNo = await nextInvoiceNo(tx, "purchase");
+        let totalQty = 0;
+        let totalWeight = D(0);
+        let totalPrice = D(0);
+        const lines: Prisma.PurchaseItemUncheckedCreateWithoutPurchaseInput[] = [];
+        const moves: { itemId: string; qty: number; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
+
+        for (const l of b.items) {
+          const [purity, type] = await Promise.all([
+            tx.purity.findUnique({ where: { id: l.purityId } }),
+            tx.itemType.findUnique({ where: { id: l.itemTypeId } }),
+          ]);
+          if (!purity || !type) throw new HttpError(422, "Kadar atau jenis barang tidak ditemukan");
+          const sub = money(D(l.buyPricePerGram).mul(l.weight).mul(l.qty).sub(l.deduction));
+          if (sub.lt(0)) throw new HttpError(422, `Potongan ${l.series} melebihi harga beli`);
+
+          const code = await nextItemCode(tx, purity.code, type.code);
+          const item = await tx.item.create({
+            data: {
+              branchId,
+              code,
+              series: l.series,
+              itemTypeId: l.itemTypeId,
+              purityId: l.purityId,
+              weight: l.weight,
+              stock: l.qty,
+              totalWeight: D(l.weight).mul(l.qty),
+              status: l.targetStatus,
+            },
+          });
+          totalQty += l.qty;
+          totalWeight = totalWeight.add(D(l.weight).mul(l.qty));
+          totalPrice = totalPrice.add(sub);
+          moves.push({ itemId: item.id, qty: l.qty, toStatus: l.targetStatus });
+          lines.push({
+            itemId: item.id,
+            weight: l.weight,
+            qty: l.qty,
+            buyPricePerGram: l.buyPricePerGram,
+            deduction: l.deduction,
+            subtotal: sub,
+            targetStatus: l.targetStatus,
+          });
+        }
+
+        const fullNote = [b.oldInvoiceNo ? `Nota Lama: ${b.oldInvoiceNo}` : null, b.note].filter(Boolean).join(" · ") || null;
+        const created = await tx.purchase.create({
+          data: {
+            branchId,
+            invoiceNo,
+            purchaseTypeId: ptype.id,
+            customerId: b.customerId || null,
+            userId: req.user!.id,
+            totalQty,
+            totalWeight,
+            totalPrice,
+            note: fullNote,
+            items: { create: lines },
+          },
+          include: purchaseInclude,
+        });
+        await tx.stockMovement.createMany({
+          data: moves.map((m) => ({
+            branchId,
+            itemId: m.itemId,
+            type: "PEMBELIAN" as const,
+            qty: m.qty,
+            toStatus: m.toStatus,
+            refType: "PURCHASE",
+            refId: created.id,
+            note: b.oldInvoiceNo ? `Buyback Nota Lama (${b.oldInvoiceNo})` : "Buyback Nota Lama",
+            userId: req.user!.id,
+          })),
+        });
+        return created;
+      })
+    );
+    res.status(201).json({ success: true, data: purchase });
+  })
+);
+
 /* ============================== MODE PEMBELIAN BARANG LAIN ============================== */
 const otherBody = z.object({
   customerId: z.string().optional().nullable(),
@@ -302,6 +415,7 @@ const otherBody = z.object({
         weight: z.coerce.number().positive(),
         qty: z.coerce.number().int().min(1),
         buyPricePerGram: num(),
+        labor: num().default(0),
         deduction: num().default(0),
         targetStatus: TARGET.default("CUCI_POLES"),
       })
@@ -387,6 +501,7 @@ const supplierBody = z.object({
         weight: z.coerce.number().positive().optional(),
         qty: z.coerce.number().int().min(1),
         buyPricePerGram: num(),
+        labor: num().default(0),
         deduction: num().default(0),
         targetStatus: z.enum(["READY", "CUCI_POLES", "LEBUR"]).default("READY"),
       })
@@ -461,7 +576,7 @@ posRouter.post(
             label = createdItem.series;
           }
 
-          const sub = money(D(l.buyPricePerGram).mul(weight).mul(l.qty).sub(l.deduction));
+          const sub = money(D(l.buyPricePerGram).mul(weight).mul(l.qty).add(l.labor).sub(l.deduction));
           if (sub.lt(0)) throw new HttpError(422, `Potongan ${label} melebihi harga beli`);
 
           totalQty += l.qty;
@@ -473,6 +588,7 @@ posRouter.post(
             weight,
             qty: l.qty,
             buyPricePerGram: l.buyPricePerGram,
+            labor: l.labor,
             deduction: l.deduction,
             subtotal: sub,
             targetStatus: status,
@@ -512,3 +628,5 @@ posRouter.post(
     res.status(201).json({ success: true, data: purchase });
   })
 );
+
+/* ============================== MODE PEMBELIAN BARANG LAIN ============================== */

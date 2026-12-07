@@ -193,8 +193,8 @@ export function StockPage() {
       if (fStatus) qs.set("status", fStatus);
       if (!showEmpty) qs.set("inStock", "1");
       const res = await apiFetch(`/items?${qs}`, token);
-      setRows(res.data);
-      setMeta(res.meta);
+      setRows(res.data ?? []);
+      setMeta(res.meta ?? { total: 0, pageSize: 10 });
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
@@ -239,7 +239,7 @@ export function StockPage() {
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(meta.total / meta.pageSize));
+  const totalPages = Math.max(1, Math.ceil((meta?.total ?? 0) / (meta?.pageSize || 10)));
   const actions = (i: Item) => (
     <div className="flex justify-end gap-1">
       <Button variant="ghost" size="icon" aria-label="Ubah" onClick={() => setDialog({ item: i })}><Pencil /></Button>

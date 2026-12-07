@@ -80,6 +80,16 @@ masterRouter.use(
 );
 
 masterRouter.use(
+  "/jenis-layanan",
+  createCrudRouter({
+    model: "serviceType",
+    permission: "/master/jenis-layanan",
+    search: ["code", "name"],
+    schema: z.object({ code: code(), name: name() }),
+  })
+);
+
+masterRouter.use(
   "/jenis-pembelian",
   createCrudRouter({
     model: "purchaseType",

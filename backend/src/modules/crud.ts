@@ -22,7 +22,7 @@ export const optEmail = () =>
     .transform((v) => v || null);
 
 export interface CrudConfig {
-  model: "purity" | "customerType" | "itemType" | "purchaseType" | "supplier" | "paymentMethod" | "bank";
+  model: "purity" | "customerType" | "itemType" | "serviceType" | "purchaseType" | "supplier" | "paymentMethod" | "bank";
   permission: string; // route path menu yang berhak menulis
   schema: ZodTypeAny;
   search: string[];

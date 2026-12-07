@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import { CheckCircle2, Loader2, Printer, Search, UserPlus, X } from "lucide-react";
+import { CheckCircle2, Loader2, Printer, QrCode, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
 import type { Option } from "@/lib/types";
+import { MemberScanDialog } from "@/components/pos/member-scanner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Label, Textarea } from "@/components/ui/input";
@@ -51,9 +52,36 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
   const [loading, setLoading] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [types, setTypes] = useState<Option[]>([]);
   const [form, setForm] = useState({ name: "", phone: "", customerTypeId: "", address: "" });
   const [saving, setSaving] = useState(false);
+
+  async function lookupMemberCode(raw: string) {
+    const code = raw.trim();
+    if (!code || !token) return;
+    try {
+      const res = await apiFetch<{ data: CustomerLite[] }>(`/customers?pageSize=6&q=${encodeURIComponent(code)}`, token);
+      const exact =
+        res.data.find((c) => c.memberNo?.toLowerCase() === code.toLowerCase()) ??
+        (res.data.length === 1 ? res.data[0] : null);
+      if (exact) {
+        onChange(exact);
+        setQ("");
+        setResults([]);
+        setScanOpen(false);
+        toast.success(`Member ${exact.name}${exact.memberNo ? ` (${exact.memberNo})` : ""} dipilih`);
+      } else if (res.data.length > 1) {
+        setQ(code);
+        setResults(res.data);
+        setScanOpen(false);
+      } else {
+        toast.error(`Member "${code}" tidak ditemukan`);
+      }
+    } catch (err) {
+      toast.error((err as Error).message);
+    }
+  }
 
   useEffect(() => {
     const term = q.trim();
@@ -133,11 +161,28 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Ketik nama / no. telepon..."
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void lookupMemberCode(q);
+              }
+            }}
+            placeholder="Ketik nama / no. HP / MBR-..."
             className="pl-9"
           />
         </div>
-        <Button type="button" variant="outline" className="h-10 shrink-0 px-3" onClick={openCreate} title="Buat member / pelanggan baru">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 shrink-0 px-2.5 sm:px-3"
+          onClick={() => setScanOpen(true)}
+          title="Scan QR / barcode member"
+          aria-label="Scan kartu member"
+        >
+          <QrCode className="size-4" />
+          <span className="hidden text-xs sm:inline">Scan</span>
+        </Button>
+        <Button type="button" variant="outline" className="h-10 shrink-0 px-2.5 sm:px-3" onClick={openCreate} title="Buat member / pelanggan baru">
           <UserPlus className="size-4" />
           <span className="text-xs">Baru</span>
         </Button>
@@ -166,6 +211,8 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
           ))}
         </div>
       )}
+
+      <MemberScanDialog open={scanOpen} onClose={() => setScanOpen(false)} onScan={lookupMemberCode} />
 
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} title="Buat Member / Pelanggan Baru">
         <form onSubmit={submitCreate} className="space-y-4">

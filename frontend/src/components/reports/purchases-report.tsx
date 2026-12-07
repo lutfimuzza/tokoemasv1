@@ -34,6 +34,7 @@ interface PurchaseRow {
     weight: string;
     qty: number;
     buyPricePerGram: string;
+    labor?: string;
     deduction: string;
     subtotal: string;
     targetStatus: ItemStatus;
@@ -90,6 +91,9 @@ function PurchaseDetailContent({ purchase }: { purchase: PurchaseRow }) {
             </div>
             <div className="w-full shrink-0 space-y-1 border-t pt-2 text-xs sm:w-52 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
               <div className="flex justify-between gap-3"><span className="text-muted-foreground">Harga Beli/g</span><span className="whitespace-nowrap">{rupiah(it.buyPricePerGram)}</span></div>
+              {(Number(it.labor ?? 0) > 0 || purchase.purchaseType.mode === "SUPPLIER") && (
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Ongkos</span><span className="whitespace-nowrap">+ {rupiah(it.labor ?? 0)}</span></div>
+              )}
               <div className="flex justify-between gap-3"><span className="text-muted-foreground">Potongan</span><span className="whitespace-nowrap">- {rupiah(it.deduction)}</span></div>
               <div className="flex justify-between gap-3 border-t pt-1 font-semibold"><span>Subtotal</span><span className="whitespace-nowrap">{rupiah(it.subtotal)}</span></div>
             </div>

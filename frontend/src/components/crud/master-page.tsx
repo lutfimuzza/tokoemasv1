@@ -186,6 +186,23 @@ const CONFIGS: Record<string, CrudConfig> = {
     defaults: { code: "", name: "" },
   },
 
+  "jenis-layanan": {
+    title: "Master Jenis Layanan",
+    description: "Kategori layanan toko di luar stok barang (mis. Perawatan, Perbaikan, Cuci).",
+    singular: "Jenis Layanan",
+    endpoint: "/master/jenis-layanan",
+    schema: z.object({ code: req("Kode wajib diisi"), name: req("Nama wajib diisi") }),
+    fields: [
+      { name: "code", label: "Kode", placeholder: "mis. PRW" },
+      { name: "name", label: "Nama Layanan", placeholder: "mis. Perawatan" },
+    ],
+    columns: [
+      { key: "code", label: "Kode", render: (r) => <span className="font-medium">{r.code}</span> },
+      { key: "name", label: "Nama" },
+    ],
+    defaults: { code: "", name: "" },
+  },
+
   "jenis-pembelian": {
     title: "Master Jenis Pembelian",
     singular: "Jenis Pembelian",

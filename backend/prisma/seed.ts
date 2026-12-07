@@ -19,11 +19,14 @@ const MENUS: M[] = [
       { name: "Ringkasan Pembelian", icon: "ListTree", path: "/pembelian/ringkasan" },
     ],
   },
+  { name: "Layanan", icon: "Wrench", path: "/layanan" },
   {
     name: "Inventori", icon: "Gem",
     children: [
       { name: "Stok Barang", icon: "Package", path: "/inventori/stok" },
       { name: "Kelola Barang", icon: "ArrowLeftRight", path: "/inventori/kelola" },
+      { name: "Kelola Cucian", icon: "Sparkles", path: "/inventori/cucian" },
+      { name: "Histori Barang", icon: "History", path: "/inventori/histori" },
     ],
   },
   {
@@ -49,6 +52,7 @@ const MENUS: M[] = [
       { name: "Kadar", icon: "Percent", path: "/master/kadar" },
       { name: "Jenis Konsumen", icon: "Users", path: "/master/jenis-konsumen" },
       { name: "Jenis Barang", icon: "Tags", path: "/master/jenis-barang" },
+      { name: "Jenis Layanan", icon: "Wrench", path: "/master/jenis-layanan" },
       { name: "Jenis Pembelian", icon: "ShoppingBag", path: "/master/jenis-pembelian" },
       { name: "Supplier", icon: "Truck", path: "/master/supplier" },
       { name: "Jenis Pembayaran", icon: "Wallet", path: "/master/jenis-pembayaran" },
@@ -76,10 +80,13 @@ const MENUS: M[] = [
 
 async function main() {
   // Menu (idempotent berdasarkan path / nama parent)
+  // Layanan kini menu utama (bukan anak Transaksi): hapus entri lama di bawah Transaksi
+  await prisma.menu.deleteMany({ where: { path: "/layanan", parentId: { not: null } } });
+
   let order = 0;
   const allMenuIds: string[] = [];
   const kasirPaths = ["/dashboard", "/pos", "/penjualan/daftar", "/penjualan/ringkasan", "/penjualan/web", "/pembelian/daftar",
-    "/pembelian/ringkasan", "/inventori/stok", "/crm/customer", "/crm/kartu-member"];
+    "/pembelian/ringkasan", "/layanan", "/inventori/stok", "/crm/customer", "/crm/kartu-member"];
   for (const m of MENUS) {
     let parent = await prisma.menu.findFirst({ where: { parentId: null, name: m.name } });
     const pdata = { name: m.name, icon: m.icon, path: m.path ?? null, sortOrder: ++order * 10 };
@@ -171,6 +178,9 @@ async function main() {
 
   for (const [code, name] of [["CC", "Cincin"], ["KL", "Kalung"], ["GL", "Gelang"], ["AT", "Anting"], ["LM", "Logam Mulia"]])
     await prisma.itemType.upsert({ where: { code }, update: {}, create: { code, name } });
+
+  for (const [code, name] of [["PRW", "Perawatan"], ["PRB", "Perbaikan"], ["CUC", "Cuci"]])
+    await prisma.serviceType.upsert({ where: { code }, update: {}, create: { code, name } });
 
   for (const t of [
     { code: "BB", name: "Pembelian Konsumen (Buyback)", mode: "BUYBACK" as const },
