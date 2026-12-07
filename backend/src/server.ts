@@ -1,19 +1,33 @@
+import fs from "fs";
 import path from "path";
 import { createApp } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
 
+function resolveFrontendDir() {
+  const candidates = [
+    path.resolve(__dirname, "../../../frontend"),
+    path.resolve(process.cwd(), "../frontend"),
+    path.resolve(process.cwd(), "frontend"),
+  ];
+  return candidates.find((d) => fs.existsSync(path.join(d, "package.json"))) ?? candidates[0];
+}
+
 async function start() {
   let nextHandler: any;
 
   if (process.env.SERVE_FRONTEND === "true") {
-    const frontendDir = path.resolve(process.cwd(), "../frontend");
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const next = require(path.join(frontendDir, "node_modules/next"));
-    const nextApp = next({ dev: false, dir: frontendDir });
-    await nextApp.prepare();
-    nextHandler = nextApp.getRequestHandler();
-    console.log("Frontend Next.js siap dilayani dari Express");
+    const frontendDir = resolveFrontendDir();
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const next = require(path.join(frontendDir, "node_modules/next"));
+      const nextApp = next({ dev: false, dir: frontendDir });
+      await nextApp.prepare();
+      nextHandler = nextApp.getRequestHandler();
+      console.log("Frontend Next.js siap dilayani dari Express:", frontendDir);
+    } catch (err) {
+      console.error("Gagal memuat Frontend Next.js dari", frontendDir, err);
+    }
   }
 
   const app = createApp(nextHandler);
