@@ -50,6 +50,7 @@ posRouter.post(
 /* ============================== MODE PENJUALAN ============================== */
 const saleBody = z.object({
   customerId: z.string().optional().nullable(),
+  webOrderId: z.string().optional().nullable(),
   paymentMethodId: z.string().min(1, "Pilih metode pembayaran"),
   bankId: z.string().optional().nullable(),
   paidAmount: num().optional(),
@@ -143,6 +144,12 @@ posRouter.post(
             refType: "SALE", refId: created.id, userId: req.user!.id,
           })),
         });
+        if (b.webOrderId) {
+          await tx.webOrder.updateMany({
+            where: { id: b.webOrderId },
+            data: { status: "SELESAI", saleId: created.id, ...(b.customerId ? { customerId: b.customerId } : {}) },
+          });
+        }
         return created;
       })
     );

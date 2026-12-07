@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Camera, Loader2, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -35,7 +36,10 @@ const lineTotal = (l: Line) => lineSub(l) - (Number(l.discount) || 0);
 
 export function SaleMode() {
   const token = useToken();
+  const params = useSearchParams();
   const { payments, banks } = usePosLookups();
+  const [webOrderId, setWebOrderId] = useState<string | null>(null);
+  const [loadedOrderNo, setLoadedOrderNo] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [items, setItems] = useState<Item[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
@@ -50,6 +54,35 @@ export function SaleMode() {
   const [busy, setBusy] = useState(false);
   const [camItemId, setCamItemId] = useState<string | null>(null);
   const [done, setDone] = useState<{ sale: PrintableSale; items: number } | null>(null);
+
+  useEffect(() => {
+    const id = params.get("webOrderId");
+    if (!token || !id || id === webOrderId) return;
+    setWebOrderId(id);
+    apiFetch(`/cms/orders/${encodeURIComponent(id)}`, token)
+      .then((r) => {
+        const o = r.data;
+        if (!o?.items?.length) return;
+        const lines: Line[] = [];
+        for (const oi of o.items) {
+          const item = oi.item as Item;
+          if (!item || item.status !== "READY" || item.stock <= 0) continue;
+          const qty = Math.min(item.stock, Number(oi.qty) || 1);
+          const defLabor = calcDefaultLabor(item, qty);
+          lines.push({ item, qty, labor: defLabor ? String(defLabor) : "", discount: "" });
+        }
+        if (lines.length) {
+          setCart(lines);
+          if (o.customer) setCustomer(o.customer);
+          setNote(`Order Web ${o.orderNo}${o.note ? ` - ${o.note}` : ""}`);
+          setLoadedOrderNo(o.orderNo);
+          toast.success(`Pesanan Web ${o.orderNo} dimuat ke keranjang POS`);
+        } else {
+          toast.error("Barang pada pesanan web sudah habis atau tidak READY");
+        }
+      })
+      .catch((e) => toast.error((e as Error).message));
+  }, [params, token, webOrderId]);
 
   useEffect(() => {
     if (!token) return;
@@ -113,6 +146,7 @@ export function SaleMode() {
         method: "POST",
         body: JSON.stringify({
           customerId: customer?.id ?? null,
+          webOrderId: webOrderId ?? null,
           paymentMethodId: paymentId,
           bankId: payment?.type === "BANK" ? bankId : null,
           paidAmount: paidNum,
@@ -130,6 +164,8 @@ export function SaleMode() {
       setDone({ sale: res.data, items: cart.length });
       setCart([]);
       setCustomer(null);
+      setWebOrderId(null);
+      setLoadedOrderNo(null);
       setPaid("");
       setNote("");
       setReload((n) => n + 1);
@@ -187,7 +223,14 @@ export function SaleMode() {
       </div>
 
       <Card className="h-fit space-y-4 p-4 lg:sticky lg:top-24">
-        <div className="flex items-center gap-2 font-semibold"><ShoppingCart className="size-4" /> Keranjang ({cart.length})</div>
+        <div className="flex items-center justify-between gap-2 font-semibold">
+          <span className="flex items-center gap-2"><ShoppingCart className="size-4" /> Keranjang ({cart.length})</span>
+          {loadedOrderNo && (
+            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
+              {loadedOrderNo}
+            </span>
+          )}
+        </div>
         {cart.length === 0 && <p className="py-4 text-center text-sm text-muted-foreground">Pilih barang di sebelah kiri.</p>}
         <div className="space-y-3">
           {cart.map((l) => (

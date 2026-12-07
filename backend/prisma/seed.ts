@@ -14,6 +14,7 @@ const MENUS: M[] = [
     children: [
       { name: "Daftar Penjualan", icon: "List", path: "/penjualan/daftar" },
       { name: "Ringkasan Penjualan", icon: "ListTree", path: "/penjualan/ringkasan" },
+      { name: "Transaksi Web", icon: "Globe", path: "/penjualan/web" },
       { name: "Daftar Pembelian", icon: "ListOrdered", path: "/pembelian/daftar" },
       { name: "Ringkasan Pembelian", icon: "ListTree", path: "/pembelian/ringkasan" },
     ],
@@ -31,6 +32,15 @@ const MENUS: M[] = [
       { name: "Customer", icon: "UserRound", path: "/crm/customer" },
       { name: "Kartu Member", icon: "IdCard", path: "/crm/kartu-member" },
       { name: "WhatsApp Member", icon: "MessageCircle", path: "/crm/whatsapp" },
+      { name: "WhatsApp Template", icon: "MessageSquareText", path: "/crm/whatsapp-template" },
+    ],
+  },
+  {
+    name: "CMS", icon: "Globe",
+    children: [
+      { name: "Pengaturan Front Store", icon: "SlidersHorizontal", path: "/cms/pengaturan" },
+      { name: "Banner", icon: "Image", path: "/cms/banner" },
+      { name: "Produk", icon: "Package", path: "/cms/produk" },
     ],
   },
   {
@@ -68,7 +78,7 @@ async function main() {
   // Menu (idempotent berdasarkan path / nama parent)
   let order = 0;
   const allMenuIds: string[] = [];
-  const kasirPaths = ["/dashboard", "/pos", "/penjualan/daftar", "/penjualan/ringkasan", "/pembelian/daftar",
+  const kasirPaths = ["/dashboard", "/pos", "/penjualan/daftar", "/penjualan/ringkasan", "/penjualan/web", "/pembelian/daftar",
     "/pembelian/ringkasan", "/inventori/stok", "/crm/customer", "/crm/kartu-member"];
   for (const m of MENUS) {
     let parent = await prisma.menu.findFirst({ where: { parentId: null, name: m.name } });
@@ -133,7 +143,14 @@ async function main() {
   // Pengaturan default
   await prisma.storeSetting.upsert({
     where: { id: 1 }, update: {},
-    create: { id: 1, name: "Toko Emas", address: "Jl. Contoh No. 1", phone: "08123456789" },
+    create: {
+      id: 1,
+      name: "Toko Emas",
+      address: "Jl. Contoh No. 1",
+      phone: "08123456789",
+      waTemplate:
+        "Halo {storeName}, saya ingin konfirmasi pesanan web:\nNo. Order: {orderNo}\nNama: {customerName}\nNo. HP: {customerPhone}\n\nDaftar Barang:\n{items}\n\nEstimasi Total: {total}\nCatatan: {note}",
+    },
   });
   await prisma.printerSetting.upsert({ where: { id: 1 }, update: {}, create: { id: 1 } });
 

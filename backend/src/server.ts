@@ -39,11 +39,36 @@ async function ensureDatabaseReady() {
       await execFileAsync(process.execPath, [tsxBin, path.join(backendDir, "prisma/seed.ts")], {
         cwd: backendDir,
       });
+    } else {
+      await ensureNewMenus();
     }
     console.log("Sinkronisasi database otomatis selesai.");
   } catch (err) {
     console.error("Gagal sinkronisasi/seed database otomatis:", err);
   }
+}
+
+async function ensureNewMenus() {
+  const ensureChild = async (parentName: string, parentIcon: string, parentOrder: number, name: string, icon: string, pathVal: string, sortOrder: number) => {
+    let parent = await prisma.menu.findFirst({ where: { parentId: null, name: parentName } });
+    if (!parent) {
+      parent = await prisma.menu.create({ data: { name: parentName, icon: parentIcon, path: null, sortOrder: parentOrder } });
+    }
+    let child = await prisma.menu.findFirst({ where: { path: pathVal } });
+    if (!child) {
+      child = await prisma.menu.create({ data: { name, icon, path: pathVal, parentId: parent.id, sortOrder } });
+      const superRole = await prisma.role.findUnique({ where: { code: "SUPERADMIN" } });
+      if (superRole) {
+        await prisma.roleMenu.createMany({ data: [{ roleId: superRole.id, menuId: child.id }], skipDuplicates: true });
+      }
+    }
+  };
+
+  await ensureChild("Transaksi", "Receipt", 30, "Transaksi Web", "Globe", "/penjualan/web", 30);
+  await ensureChild("CRM", "Users", 50, "WhatsApp Template", "MessageSquareText", "/crm/whatsapp-template", 40);
+  await ensureChild("CMS", "Globe", 55, "Pengaturan Front Store", "SlidersHorizontal", "/cms/pengaturan", 10);
+  await ensureChild("CMS", "Globe", 55, "Banner", "Image", "/cms/banner", 20);
+  await ensureChild("CMS", "Globe", 55, "Produk", "Package", "/cms/produk", 30);
 }
 
 function resolveFrontendDir() {

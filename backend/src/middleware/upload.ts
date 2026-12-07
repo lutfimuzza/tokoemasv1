@@ -15,7 +15,7 @@ export const uploadMemory = multer({
 });
 
 export interface ProcessOptions {
-  folder: "items" | "store" | "sales";
+  folder: "items" | "store" | "sales" | "cms";
   maxWidth?: number;
   quality?: number;
 }

@@ -37,7 +37,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   pages: { signIn: "/login" },
   callbacks: {
     authorized({ auth, request }) {
-      if (request.nextUrl.pathname.startsWith("/login")) return true;
+      const p = request.nextUrl.pathname;
+      if (p.startsWith("/login") || p === "/") return true;
       return !!auth?.user;
     },
     jwt({ token, user }) {

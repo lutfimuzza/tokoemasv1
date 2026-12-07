@@ -16,13 +16,14 @@ import { inventoryRouter } from "./modules/inventory.routes";
 import { posRouter } from "./modules/pos.routes";
 import { reportsRouter } from "./modules/reports.routes";
 import { adminRouter } from "./modules/admin.routes";
+import { cmsRouter } from "./modules/cms.routes";
 
 const isExpressRoute = (p: string) =>
   p === "/api/health" ||
   p === "/api/auth/login" ||
   p === "/api/auth/logout" ||
   p === "/api/auth/me" ||
-  /^\/api\/(settings|master|customers|items|inventory|pos|reports|admin)(\/|$)/.test(p) ||
+  /^\/api\/(settings|master|customers|items|inventory|pos|reports|admin|cms)(\/|$)/.test(p) ||
   p.startsWith("/uploads/");
 
 export function createApp(nextHandler?: (req: express.Request, res: express.Response) => unknown) {
@@ -53,6 +54,7 @@ export function createApp(nextHandler?: (req: express.Request, res: express.Resp
 
   app.use("/api/auth", authRouter);
   app.use("/api/settings", settingsRouter);
+  app.use("/api/cms", cmsRouter);
 
   // Route terproteksi: semua mutasi otomatis dicatat audit log.
   app.use("/api/master", authenticate, auditInterceptor, masterRouter);

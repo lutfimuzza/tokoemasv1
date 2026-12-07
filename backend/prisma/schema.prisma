@@ -47,6 +47,13 @@ enum PrinterType {
   THERMAL
 }
 
+enum WebOrderStatus {
+  BARU
+  DIPROSES_POS
+  SELESAI
+  BATAL
+}
+
 // ============ CABANG & AUTH, ROLE, MENU ============
 model Branch {
   id        String   @id @default(cuid())
@@ -251,6 +258,7 @@ model Customer {
   customerType   CustomerType @relation(fields: [customerTypeId], references: [id])
   sales          Sale[]
   purchases      Purchase[]
+  webOrders      WebOrder[]
 
   @@index([customerTypeId])
   @@map("customers")
@@ -269,6 +277,7 @@ model Item { // Stok Barang (per seri, per cabang)
   stock       Int        @default(0)
   totalWeight Decimal    @default(0) @db.Decimal(12, 3) // stock * weight
   status      ItemStatus @default(READY)
+  cmsVisible  Boolean    @default(true)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
   branch      Branch?    @relation(fields: [branchId], references: [id])
@@ -278,6 +287,7 @@ model Item { // Stok Barang (per seri, per cabang)
   movements     StockMovement[]
   saleItems     SaleItem[]
   purchaseItems PurchaseItem[]
+  webOrderItems WebOrderItem[]
 
   @@index([branchId])
   @@index([itemTypeId])
@@ -331,6 +341,7 @@ model Sale {
   paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
   bank            Bank?         @relation(fields: [bankId], references: [id])
   items           SaleItem[]
+  webOrders       WebOrder[]
 
   @@index([branchId])
   @@index([date])
@@ -422,9 +433,70 @@ model StoreSetting {
   sidebarLogo  String?  @db.VarChar(255)
   loginLogo    String?  @db.VarChar(255)
   favicon      String?  @db.VarChar(255)
+  cmsEnabled   Boolean  @default(false)
+  cmsTitle     String?  @db.VarChar(150)
+  cmsSubtitle  String?  @db.VarChar(255)
+  waTemplate   String?  @db.Text
   updatedAt    DateTime @updatedAt
 
   @@map("store_settings")
+}
+
+// ============ CMS FRONT STORE ============
+model CmsBanner {
+  id        String   @id @default(cuid())
+  title     String?  @db.VarChar(150)
+  subtitle  String?  @db.VarChar(255)
+  image     String   @db.VarChar(255)
+  linkUrl   String?  @db.VarChar(255)
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive, sortOrder])
+  @@map("cms_banners")
+}
+
+model WebOrder {
+  id             String         @id @default(cuid())
+  orderNo        String         @unique @db.VarChar(40)
+  customerId     String?
+  customerName   String         @db.VarChar(150)
+  customerPhone  String         @db.VarChar(30)
+  note           String?        @db.VarChar(255)
+  estimatedTotal Decimal        @db.Decimal(15, 2)
+  status         WebOrderStatus @default(BARU)
+  saleId         String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  customer Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  sale     Sale?          @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  items    WebOrderItem[]
+
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@index([saleId])
+  @@map("web_orders")
+}
+
+model WebOrderItem {
+  id           String   @id @default(cuid())
+  webOrderId   String
+  itemId       String
+  qty          Int      @default(1)
+  weight       Decimal  @db.Decimal(10, 3)
+  pricePerGram Decimal  @db.Decimal(15, 2)
+  labor        Decimal  @default(0) @db.Decimal(15, 2)
+  subtotal     Decimal  @db.Decimal(15, 2)
+
+  webOrder WebOrder @relation(fields: [webOrderId], references: [id], onDelete: Cascade)
+  item     Item     @relation(fields: [itemId], references: [id])
+
+  @@index([webOrderId])
+  @@index([itemId])
+  @@map("web_order_items")
 }
 
 model PrinterSetting {
