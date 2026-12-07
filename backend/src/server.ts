@@ -1,9 +1,12 @@
-import { execFileSync } from "child_process";
+import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
+import { promisify } from "util";
 import { createApp } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
+
+const execFileAsync = promisify(execFile);
 
 function resolveBackendDir() {
   const candidates = [
@@ -25,20 +28,19 @@ async function ensureDatabaseReady() {
   try {
     if (fs.existsSync(prismaBin)) {
       console.log("Menjalankan prisma db push otomatis...");
-      execFileSync(process.execPath, [prismaBin, "db", "push", "--skip-generate"], {
+      await execFileAsync(process.execPath, [prismaBin, "db", "push", "--skip-generate"], {
         cwd: backendDir,
-        stdio: "inherit",
       });
     }
 
     const userCount = await prisma.user.count();
     if (userCount === 0 && fs.existsSync(tsxBin)) {
       console.log("Database masih kosong, menjalankan seed awal...");
-      execFileSync(process.execPath, [tsxBin, path.join(backendDir, "prisma/seed.ts")], {
+      await execFileAsync(process.execPath, [tsxBin, path.join(backendDir, "prisma/seed.ts")], {
         cwd: backendDir,
-        stdio: "inherit",
       });
     }
+    console.log("Sinkronisasi database otomatis selesai.");
   } catch (err) {
     console.error("Gagal sinkronisasi/seed database otomatis:", err);
   }
@@ -56,7 +58,6 @@ function resolveFrontendDir() {
 }
 
 async function start() {
-  await ensureDatabaseReady();
   let nextHandler: any;
 
   if (process.env.SERVE_FRONTEND === "true") {
@@ -74,7 +75,10 @@ async function start() {
   }
 
   const app = createApp(nextHandler);
-  const server = app.listen(env.PORT, () => console.log(`Server berjalan di http://localhost:${env.PORT}`));
+  const server = app.listen(env.PORT, () => {
+    console.log(`Server berjalan di http://localhost:${env.PORT}`);
+    void ensureDatabaseReady();
+  });
 
   const shutdown = async () => {
     server.close();
