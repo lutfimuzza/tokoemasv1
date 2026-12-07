@@ -6,11 +6,13 @@ import { prisma } from "./config/prisma";
 
 function resolveFrontendDir() {
   const candidates = [
+    path.resolve(__dirname, "../../frontend-app"),
+    path.resolve(process.cwd(), "frontend-app"),
     path.resolve(__dirname, "../../../frontend"),
     path.resolve(process.cwd(), "../frontend"),
     path.resolve(process.cwd(), "frontend"),
   ];
-  return candidates.find((d) => fs.existsSync(path.join(d, "package.json"))) ?? candidates[0];
+  return candidates.find((d) => fs.existsSync(path.join(d, ".next"))) ?? candidates[0];
 }
 
 async function start() {

@@ -5,5 +5,6 @@ dist/
 .env.local
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/frontend-app/
 *.log
 .DS_Store
