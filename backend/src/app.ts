@@ -1,4 +1,4 @@
-import express from "express";
+import express, { RequestHandler } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
@@ -17,28 +17,54 @@ import { posRouter } from "./modules/pos.routes";
 import { reportsRouter } from "./modules/reports.routes";
 import { adminRouter } from "./modules/admin.routes";
 
-export const app = express();
+const isExpressRoute = (p: string) =>
+  p === "/api/health" ||
+  p === "/api/auth/login" ||
+  p === "/api/auth/logout" ||
+  p === "/api/auth/me" ||
+  /^\/api\/(settings|master|customers|items|inventory|pos|reports|admin)(\/|$)/.test(p) ||
+  p.startsWith("/uploads/");
 
-app.set("trust proxy", true);
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-app.use(cors({ origin: env.CORS_ORIGIN.split(","), credentials: true }));
-app.use(morgan("dev"));
-app.use(express.json({ limit: "2mb" }));
-app.use("/uploads", express.static(UPLOAD_ROOT, { maxAge: "7d" }));
+export function createApp(nextHandler?: RequestHandler) {
+  const app = express();
 
-app.get("/api/health", (_req, res) => res.json({ ok: true }));
+  app.set("trust proxy", true);
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: "cross-origin" },
+      contentSecurityPolicy: nextHandler ? false : undefined,
+    })
+  );
+  app.use(cors({ origin: env.CORS_ORIGIN.split(","), credentials: true }));
+  app.use(morgan("dev"));
 
-app.use("/api/auth", authRouter);
-app.use("/api/settings", settingsRouter);
+  // Jika mode single-app aktif, serahkan semua route non-API Express (termasuk NextAuth & halaman Next.js) sebelum express.json().
+  if (nextHandler) {
+    app.use((req, res, next) => {
+      if (isExpressRoute(req.path)) return next();
+      return nextHandler(req, res, next);
+    });
+  }
 
-// Route terproteksi: semua mutasi otomatis dicatat audit log.
-app.use("/api/master", authenticate, auditInterceptor, masterRouter);
-app.use("/api/customers", authenticate, auditInterceptor, customersRouter);
-app.use("/api/items", authenticate, auditInterceptor, itemsRouter);
-app.use("/api/inventory", authenticate, auditInterceptor, inventoryRouter);
-app.use("/api/pos", authenticate, auditInterceptor, posRouter);
-app.use("/api/reports", authenticate, reportsRouter);
-app.use("/api/admin", authenticate, auditInterceptor, adminRouter);
+  app.use(express.json({ limit: "2mb" }));
+  app.use("/uploads", express.static(UPLOAD_ROOT, { maxAge: "7d" }));
 
-app.use(notFound);
-app.use(errorHandler);
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+  app.use("/api/auth", authRouter);
+  app.use("/api/settings", settingsRouter);
+
+  // Route terproteksi: semua mutasi otomatis dicatat audit log.
+  app.use("/api/master", authenticate, auditInterceptor, masterRouter);
+  app.use("/api/customers", authenticate, auditInterceptor, customersRouter);
+  app.use("/api/items", authenticate, auditInterceptor, itemsRouter);
+  app.use("/api/inventory", authenticate, auditInterceptor, inventoryRouter);
+  app.use("/api/pos", authenticate, auditInterceptor, posRouter);
+  app.use("/api/reports", authenticate, reportsRouter);
+  app.use("/api/admin", authenticate, auditInterceptor, adminRouter);
+
+  app.use(notFound);
+  app.use(errorHandler);
+
+  return app;
+}
