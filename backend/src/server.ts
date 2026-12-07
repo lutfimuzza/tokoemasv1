@@ -32,7 +32,11 @@ async function ensureDatabaseReady() {
         cwd: backendDir,
       });
     }
+  } catch (err: any) {
+    console.error("Gagal prisma db push otomatis:", err?.stderr || err?.stdout || err);
+  }
 
+  try {
     const userCount = await prisma.user.count();
     if (userCount === 0 && fs.existsSync(tsxBin)) {
       console.log("Database masih kosong, menjalankan seed awal...");
@@ -43,8 +47,8 @@ async function ensureDatabaseReady() {
       await ensureNewMenus();
     }
     console.log("Sinkronisasi database otomatis selesai.");
-  } catch (err) {
-    console.error("Gagal sinkronisasi/seed database otomatis:", err);
+  } catch (err: any) {
+    console.error("Gagal seed/sinkronisasi menu otomatis:", err?.stderr || err?.stdout || err);
   }
 }
 
