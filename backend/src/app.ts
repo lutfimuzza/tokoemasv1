@@ -1,4 +1,4 @@
-import express, { RequestHandler } from "express";
+import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
@@ -25,7 +25,7 @@ const isExpressRoute = (p: string) =>
   /^\/api\/(settings|master|customers|items|inventory|pos|reports|admin)(\/|$)/.test(p) ||
   p.startsWith("/uploads/");
 
-export function createApp(nextHandler?: RequestHandler) {
+export function createApp(nextHandler?: (req: express.Request, res: express.Response) => unknown) {
   const app = express();
 
   app.set("trust proxy", true);
@@ -42,7 +42,7 @@ export function createApp(nextHandler?: RequestHandler) {
   if (nextHandler) {
     app.use((req, res, next) => {
       if (isExpressRoute(req.path)) return next();
-      return nextHandler(req, res, next);
+      return nextHandler(req, res);
     });
   }
 
