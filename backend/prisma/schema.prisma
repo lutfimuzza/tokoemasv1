@@ -1,0 +1,449 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ ENUMS ============
+enum PaymentType {
+  BANK
+  NON_BANK
+}
+
+enum ItemStatus {
+  READY
+  CUCI_POLES
+  LEBUR
+}
+
+enum StockMovementType {
+  MASUK
+  KELUAR
+  UBAH_STATUS
+  PENJUALAN
+  PEMBELIAN
+}
+
+enum PurchaseMode {
+  BUYBACK
+  SUPPLIER
+  BARANG_LUAR
+}
+
+enum AuditAction {
+  LOGIN
+  LOGOUT
+  CREATE
+  UPDATE
+  DELETE
+  OTHER
+}
+
+enum PrinterType {
+  STANDARD
+  THERMAL
+}
+
+// ============ CABANG & AUTH, ROLE, MENU ============
+model Branch {
+  id        String   @id @default(cuid())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(150)
+  address   String?  @db.Text
+  phone     String?  @db.VarChar(30)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  items     Item[]
+  movements StockMovement[]
+  sales     Sale[]
+  purchases Purchase[]
+  auditLogs AuditLog[]
+
+  @@map("branches")
+}
+
+model Role {
+  id        String     @id @default(cuid())
+  code      String     @unique @db.VarChar(30)
+  name      String     @db.VarChar(100)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  users     User[]
+  menus     RoleMenu[]
+
+  @@map("roles")
+}
+
+model Menu {
+  id        String     @id @default(cuid())
+  parentId  String?
+  name      String     @db.VarChar(100)
+  icon      String?    @db.VarChar(50) // nama icon Lucide
+  path      String?    @db.VarChar(191) // route path; null untuk parent group
+  sortOrder Int        @default(0)
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  parent    Menu?      @relation("MenuTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  Menu[]     @relation("MenuTree")
+  roles     RoleMenu[]
+
+  @@index([parentId])
+  @@map("menus")
+}
+
+model RoleMenu {
+  roleId String
+  menuId String
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  menu   Menu   @relation(fields: [menuId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, menuId])
+  @@map("role_menus")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String   @db.VarChar(100)
+  email     String   @unique @db.VarChar(191)
+  password  String
+  roleId    String
+  branchId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  role      Role     @relation(fields: [roleId], references: [id])
+  branch    Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  auditLogs AuditLog[]
+  sales     Sale[]
+  purchases Purchase[]
+  movements StockMovement[]
+
+  @@index([roleId])
+  @@index([branchId])
+  @@map("users")
+}
+
+model AuditLog {
+  id        String      @id @default(cuid())
+  userId    String?
+  branchId  String?
+  action    AuditAction
+  module    String      @db.VarChar(100)
+  recordId  String?
+  detail    Json?
+  ip        String?     @db.VarChar(64)
+  createdAt DateTime    @default(now())
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  branch    Branch?     @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([branchId])
+  @@index([module, createdAt])
+  @@map("audit_logs")
+}
+
+// ============ MASTER ============
+model Purity { // Master Kadar
+  id           String   @id @default(cuid())
+  code         String   @unique @db.VarChar(20)
+  percent      Decimal  @db.Decimal(5, 2)
+  sellPrice    Decimal  @db.Decimal(15, 2) // harga jual per gram
+  laborPerGram Decimal  @default(0) @db.Decimal(15, 2) // ongkos default per gram
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  items        Item[]
+
+  @@map("purities")
+}
+
+model CustomerType {
+  id        String     @id @default(cuid())
+  code      String     @unique @db.VarChar(20)
+  name      String     @db.VarChar(100)
+  isMember  Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  customers Customer[]
+
+  @@map("customer_types")
+}
+
+model ItemType {
+  id        String   @id @default(cuid())
+  code      String   @unique @db.VarChar(20)
+  name      String   @db.VarChar(100)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  items     Item[]
+
+  @@map("item_types")
+}
+
+model PurchaseType {
+  id        String     @id @default(cuid())
+  code      String     @unique @db.VarChar(20)
+  name      String     @db.VarChar(100)
+  mode      PurchaseMode
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  purchases Purchase[]
+
+  @@map("purchase_types")
+}
+
+model Supplier {
+  id        String     @id @default(cuid())
+  code      String     @unique @db.VarChar(20) // SUP-001
+  name      String     @db.VarChar(150)
+  email     String?    @db.VarChar(191)
+  phone     String?    @db.VarChar(30)
+  address   String?    @db.Text
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  purchases Purchase[]
+
+  @@map("suppliers")
+}
+
+model PaymentMethod {
+  id        String      @id @default(cuid())
+  code      String      @unique @db.VarChar(20)
+  name      String      @db.VarChar(100)
+  type      PaymentType
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  sales     Sale[]
+
+  @@map("payment_methods")
+}
+
+model Bank {
+  id            String   @id @default(cuid())
+  code          String   @unique @db.VarChar(20)
+  name          String   @db.VarChar(100)
+  accountNumber String   @db.VarChar(50)
+  accountHolder String   @db.VarChar(100)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  sales         Sale[]
+
+  @@map("banks")
+}
+
+// ============ CRM ============
+model Customer {
+  id             String       @id @default(cuid())
+  name           String       @db.VarChar(150)
+  phone          String?      @db.VarChar(30)
+  email          String?      @db.VarChar(191)
+  address        String?      @db.Text
+  customerTypeId String
+  memberNo       String?      @unique @db.VarChar(30) // hanya jika type.isMember
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  customerType   CustomerType @relation(fields: [customerTypeId], references: [id])
+  sales          Sale[]
+  purchases      Purchase[]
+
+  @@index([customerTypeId])
+  @@map("customers")
+}
+
+// ============ INVENTORI ============
+model Item { // Stok Barang (per seri, per cabang)
+  id          String     @id @default(cuid())
+  branchId    String?
+  code        String     @unique @db.VarChar(50) // [Kadar]+[JenisBarang]+[Unik]
+  series      String     @db.VarChar(100)
+  image       String?    @db.VarChar(255)
+  itemTypeId  String
+  purityId    String
+  weight      Decimal    @db.Decimal(10, 3)
+  stock       Int        @default(0)
+  totalWeight Decimal    @default(0) @db.Decimal(12, 3) // stock * weight
+  status      ItemStatus @default(READY)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  branch      Branch?    @relation(fields: [branchId], references: [id])
+  itemType    ItemType   @relation(fields: [itemTypeId], references: [id])
+  purity      Purity     @relation(fields: [purityId], references: [id])
+
+  movements     StockMovement[]
+  saleItems     SaleItem[]
+  purchaseItems PurchaseItem[]
+
+  @@index([branchId])
+  @@index([itemTypeId])
+  @@index([purityId])
+  @@index([status])
+  @@map("items")
+}
+
+model StockMovement {
+  id         String            @id @default(cuid())
+  branchId   String?
+  itemId     String
+  type       StockMovementType
+  qty        Int
+  fromStatus ItemStatus?
+  toStatus   ItemStatus?
+  refType    String?           @db.VarChar(30) // SALE / PURCHASE / MANUAL
+  refId      String?
+  note       String?           @db.VarChar(255)
+  userId     String
+  createdAt  DateTime          @default(now())
+  branch     Branch?           @relation(fields: [branchId], references: [id])
+  item       Item              @relation(fields: [itemId], references: [id])
+  user       User              @relation(fields: [userId], references: [id])
+
+  @@index([branchId])
+  @@index([itemId])
+  @@index([userId])
+  @@map("stock_movements")
+}
+
+// ============ PENJUALAN ============
+model Sale {
+  id              String        @id @default(cuid())
+  branchId        String?
+  invoiceNo       String        @unique @db.VarChar(40)
+  date            DateTime      @default(now())
+  customerId      String?
+  userId          String
+  paymentMethodId String
+  bankId          String?
+  subtotal        Decimal       @db.Decimal(15, 2)
+  discount        Decimal       @default(0) @db.Decimal(15, 2)
+  total           Decimal       @db.Decimal(15, 2)
+  paidAmount      Decimal       @default(0) @db.Decimal(15, 2)
+  note            String?       @db.VarChar(255)
+  createdAt       DateTime      @default(now())
+  branch          Branch?       @relation(fields: [branchId], references: [id])
+  customer        Customer?     @relation(fields: [customerId], references: [id])
+  user            User          @relation(fields: [userId], references: [id])
+  paymentMethod   PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  bank            Bank?         @relation(fields: [bankId], references: [id])
+  items           SaleItem[]
+
+  @@index([branchId])
+  @@index([date])
+  @@index([customerId])
+  @@index([userId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id          String   @id @default(cuid())
+  saleId      String
+  itemId      String
+  series      String   @db.VarChar(100) // snapshot
+  itemCode    String   @db.VarChar(50)
+  purityCode  String   @db.VarChar(20)
+  image       String?  @db.VarChar(255) // foto saat transaksi penjualan (kamera/stok)
+  weight      Decimal  @db.Decimal(10, 3)
+  qty         Int      @default(1)
+  pricePerGram Decimal @db.Decimal(15, 2) // snapshot Harga Jual kadar
+  labor       Decimal  @default(0) @db.Decimal(15, 2) // ongkos
+  discount    Decimal  @default(0) @db.Decimal(15, 2)
+  subtotal    Decimal  @db.Decimal(15, 2)
+  total       Decimal  @db.Decimal(15, 2)
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  item        Item     @relation(fields: [itemId], references: [id])
+  buybackItems PurchaseItem[]
+
+  @@index([saleId])
+  @@index([itemId])
+  @@map("sale_items")
+}
+
+// ============ PEMBELIAN ============
+model Purchase {
+  id             String       @id @default(cuid())
+  branchId       String?
+  invoiceNo      String       @unique @db.VarChar(40)
+  date           DateTime     @default(now())
+  purchaseTypeId String
+  supplierId     String?
+  customerId     String?
+  userId         String
+  totalQty       Int          @default(0)
+  totalWeight    Decimal      @default(0) @db.Decimal(12, 3)
+  totalPrice     Decimal      @db.Decimal(15, 2)
+  note           String?      @db.VarChar(255)
+  createdAt      DateTime     @default(now())
+  branch         Branch?      @relation(fields: [branchId], references: [id])
+  purchaseType   PurchaseType @relation(fields: [purchaseTypeId], references: [id])
+  supplier       Supplier?    @relation(fields: [supplierId], references: [id])
+  customer       Customer?    @relation(fields: [customerId], references: [id])
+  user           User         @relation(fields: [userId], references: [id])
+  items          PurchaseItem[]
+
+  @@index([branchId])
+  @@index([date])
+  @@index([purchaseTypeId])
+  @@map("purchases")
+}
+
+model PurchaseItem {
+  id             String     @id @default(cuid())
+  purchaseId     String
+  itemId         String
+  refSaleItemId  String? // referensi faktur jual (buyback)
+  weight         Decimal    @db.Decimal(10, 3)
+  qty            Int        @default(1)
+  buyPricePerGram Decimal   @db.Decimal(15, 2)
+  deduction      Decimal    @default(0) @db.Decimal(15, 2) // potongan
+  subtotal       Decimal    @db.Decimal(15, 2) // (harga*berat*qty)-potongan
+  targetStatus   ItemStatus @default(CUCI_POLES)
+  purchase       Purchase   @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  item           Item       @relation(fields: [itemId], references: [id])
+  refSaleItem    SaleItem?  @relation(fields: [refSaleItemId], references: [id])
+
+  @@index([purchaseId])
+  @@index([itemId])
+  @@index([refSaleItemId])
+  @@map("purchase_items")
+}
+
+// ============ PENGATURAN ============
+model StoreSetting {
+  id           Int      @id @default(1)
+  name         String   @db.VarChar(150)
+  address      String?  @db.Text
+  phone        String?  @db.VarChar(30)
+  email        String?  @db.VarChar(191)
+  sidebarLogo  String?  @db.VarChar(255)
+  loginLogo    String?  @db.VarChar(255)
+  favicon      String?  @db.VarChar(255)
+  updatedAt    DateTime @updatedAt
+
+  @@map("store_settings")
+}
+
+model PrinterSetting {
+  id            Int         @id @default(1)
+  type          PrinterType @default(STANDARD)
+  paperSize     String      @default("A5") @db.VarChar(20) // A4/A5/LETTER/HALF_LETTER/58MM/80MM
+  header        String?     @db.Text
+  footer        String?     @db.Text
+  showLogo      Boolean     @default(true)
+  showPurity    Boolean     @default(true)
+  showLabor     Boolean     @default(true)
+  showDiscount  Boolean     @default(true)
+  showItemPhoto Boolean     @default(false)
+  showSignature Boolean     @default(true)
+  customWidthMm Int         @default(210)
+  customHeightMm Int        @default(99)
+  customOffsetX Int         @default(0)
+  customOffsetY Int         @default(0)
+  updatedAt     DateTime    @updatedAt
+
+  @@map("printer_settings")
+}
