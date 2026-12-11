@@ -76,10 +76,10 @@ inventoryRouter.get(
     const actualToKey = fromKey <= toKey ? toKey : fromKey;
     const actualFromKey = fromKey <= toKey ? fromKey : toKey;
 
-    const [stockAgg, movements] = await Promise.all([
-      prisma.item.aggregate({
-        where: branchId ? { branchId } : {},
-        _sum: { totalWeight: true },
+    const [activeItems, movements] = await Promise.all([
+      prisma.item.findMany({
+        where: { ...(branchId ? { branchId } : {}), stock: { gt: 0 } },
+        select: { totalWeight: true, purity: { select: { sellPrice: true } } },
       }),
       prisma.stockMovement.findMany({
         where: {
@@ -87,7 +87,7 @@ inventoryRouter.get(
           createdAt: { gte: fromDate },
         },
         include: {
-          item: { select: { code: true, series: true, weight: true, purity: { select: { code: true } } } },
+          item: { select: { id: true, code: true, series: true, weight: true, purity: { select: { code: true, sellPrice: true } } } },
           user: { select: { name: true } },
         },
         orderBy: { createdAt: "desc" },
@@ -101,7 +101,12 @@ inventoryRouter.get(
       saleIds.length
         ? prisma.sale.findMany({
             where: { id: { in: saleIds } },
-            select: { id: true, invoiceNo: true, customer: { select: { name: true } } },
+            select: {
+              id: true,
+              invoiceNo: true,
+              customer: { select: { name: true } },
+              items: { select: { itemId: true, total: true } },
+            },
           })
         : [],
       purchaseIds.length
@@ -113,6 +118,7 @@ inventoryRouter.get(
               purchaseType: { select: { name: true, mode: true } },
               supplier: { select: { name: true } },
               customer: { select: { name: true } },
+              items: { select: { itemId: true, subtotal: true } },
             },
           })
         : [],
@@ -143,6 +149,7 @@ inventoryRouter.get(
       qty: number;
       unitWeight: number;
       totalWeight: number;
+      amount: number;
       userName: string;
       note: string | null;
     };
@@ -151,13 +158,20 @@ inventoryRouter.get(
       string,
       {
         salesWeight: number;
+        salesValue: number;
+        salesEstValue: number;
         inWeight: number;
+        inValue: number;
         outWeight: number;
+        outValue: number;
         purchaseWeight: number;
+        purchaseValue: number;
+        purchaseEstValue: number;
         buybackWeight: number;
         barangLuarWeight: number;
         supplierWeight: number;
         adjustWeight: number;
+        adjustValue: number;
         details: DetailRow[];
       }
     >();
@@ -166,13 +180,20 @@ inventoryRouter.get(
       if (!entry) {
         entry = {
           salesWeight: 0,
+          salesValue: 0,
+          salesEstValue: 0,
           inWeight: 0,
+          inValue: 0,
           outWeight: 0,
+          outValue: 0,
           purchaseWeight: 0,
+          purchaseValue: 0,
+          purchaseEstValue: 0,
           buybackWeight: 0,
           barangLuarWeight: 0,
           supplierWeight: 0,
           adjustWeight: 0,
+          adjustValue: 0,
           details: [],
         };
         byDay.set(k, entry);
@@ -190,10 +211,13 @@ inventoryRouter.get(
     };
 
     let afterRangeDelta = 0;
+    let afterRangeValueDelta = 0;
 
     for (const m of movements) {
       const k = toJakartaDateKey(m.createdAt);
       const w = Number(m.item.weight) * m.qty;
+      const sellPrice = Number(m.item.purity.sellPrice ?? 0);
+      const estVal = w * sellPrice;
       const net =
         m.type === "MASUK" || m.type === "PEMBELIAN"
           ? w
@@ -202,9 +226,11 @@ inventoryRouter.get(
             : m.type === "UBAH_STATUS"
               ? parseStatusDelta(m.note)
               : 0;
+      const netVal = net * sellPrice;
 
       if (k > actualToKey) {
         afterRangeDelta += net;
+        afterRangeValueDelta += netVal;
         continue;
       }
       if (k < actualFromKey) continue;
@@ -214,17 +240,31 @@ inventoryRouter.get(
       const purchase = m.refType === "PURCHASE" && m.refId ? purchaseMap.get(m.refId) : undefined;
 
       let subType: string = m.type;
+      let amount = Math.round(estVal);
+
       if (m.type === "PENJUALAN") {
+        const line = sale?.items.find((si) => si.itemId === m.itemId);
+        const actual = line ? Number(line.total) : Math.round(estVal);
         d.salesWeight += w;
+        d.salesValue += actual;
+        d.salesEstValue += estVal;
+        amount = Math.round(actual);
         subType = "Penjualan";
       } else if (m.type === "MASUK") {
         d.inWeight += w;
+        d.inValue += estVal;
         subType = "Stok Masuk";
       } else if (m.type === "KELUAR") {
         d.outWeight += w;
+        d.outValue += estVal;
         subType = m.toStatus === "LEBUR" ? "Stok Keluar (Lebur)" : "Stok Keluar";
       } else if (m.type === "PEMBELIAN") {
+        const line = purchase?.items.find((pi) => pi.itemId === m.itemId);
+        const actual = line ? Number(line.subtotal) : Math.round(estVal);
         d.purchaseWeight += w;
+        d.purchaseValue += actual;
+        d.purchaseEstValue += estVal;
+        amount = Math.round(actual);
         const mode = purchase?.purchaseType?.mode;
         if (mode === "BUYBACK") {
           d.buybackWeight += w;
@@ -240,6 +280,8 @@ inventoryRouter.get(
         }
       } else if (m.type === "UBAH_STATUS") {
         d.adjustWeight += net;
+        d.adjustValue += netVal;
+        amount = Math.round(Math.abs(netVal));
         subType = `Ubah Status (${m.fromStatus ?? "-"} → ${m.toStatus ?? "-"})`;
       }
 
@@ -256,13 +298,16 @@ inventoryRouter.get(
         qty: m.qty,
         unitWeight: Number(m.item.weight),
         totalWeight: Number(w.toFixed(3)),
+        amount,
         userName: m.user.name,
         note: m.note,
       });
     }
 
-    const currentTotalWeight = Number(stockAgg._sum.totalWeight ?? 0);
+    const currentTotalWeight = activeItems.reduce((s, it) => s + Number(it.totalWeight), 0);
+    const currentTotalValue = activeItems.reduce((s, it) => s + Number(it.totalWeight) * Number(it.purity.sellPrice), 0);
     let runningClosing = currentTotalWeight - afterRangeDelta;
+    let runningClosingValue = currentTotalValue - afterRangeValueDelta;
 
     const rowsDesc = [...dayKeys].reverse().map((date) => {
       const d = ensureDay(date);
@@ -270,13 +315,24 @@ inventoryRouter.get(
       const dayNet = d.inWeight + d.purchaseWeight - d.salesWeight - d.outWeight + d.adjustWeight;
       const openingWeight = Number((closingWeight - dayNet).toFixed(3));
       runningClosing = openingWeight;
+
+      const closingValue = Math.round(runningClosingValue);
+      const dayValueNet = d.inValue + d.purchaseEstValue - d.salesEstValue - d.outValue + d.adjustValue;
+      const openingValue = Math.round(closingValue - dayValueNet);
+      runningClosingValue = openingValue;
+
       return {
         date,
         openingWeight,
+        openingValue,
         salesWeight: Number(d.salesWeight.toFixed(3)),
+        salesValue: Math.round(d.salesValue),
         inWeight: Number(d.inWeight.toFixed(3)),
+        inValue: Math.round(d.inValue),
         outWeight: Number(d.outWeight.toFixed(3)),
+        outValue: Math.round(d.outValue),
         purchaseWeight: Number(d.purchaseWeight.toFixed(3)),
+        purchaseValue: Math.round(d.purchaseValue),
         adjustWeight: Number(d.adjustWeight.toFixed(3)),
         purchaseBreakdown: {
           buyback: Number(d.buybackWeight.toFixed(3)),
@@ -284,6 +340,7 @@ inventoryRouter.get(
           supplier: Number(d.supplierWeight.toFixed(3)),
         },
         closingWeight,
+        closingValue,
         detailCount: d.details.length,
         details: d.details,
       };
@@ -381,6 +438,44 @@ inventoryRouter.get(
       }),
     ]);
     res.json({ success: true, data: rows, history });
+  })
+);
+
+inventoryRouter.get(
+  "/lebur",
+  requirePermission("/inventori/lebur", PERM),
+  asyncHandler(async (req, res) => {
+    const q = String(req.query.q ?? "").trim();
+    const branchId = getReadBranchId(req);
+    const itemFilter = q ? { OR: [{ code: { contains: q } }, { series: { contains: q } }] } : {};
+
+    const [activeItems, history] = await Promise.all([
+      prisma.item.findMany({
+        where: {
+          status: "LEBUR",
+          stock: { gt: 0 },
+          ...(branchId ? { branchId } : {}),
+          ...itemFilter,
+        },
+        include: itemInclude,
+        orderBy: { updatedAt: "desc" },
+      }),
+      prisma.stockMovement.findMany({
+        where: {
+          ...(branchId ? { branchId } : {}),
+          toStatus: "LEBUR",
+          ...(q ? { item: itemFilter } : {}),
+        },
+        include: {
+          item: { select: { code: true, series: true, image: true, weight: true, purity: { select: { code: true } } } },
+          user: { select: { name: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
+
+    res.json({ success: true, data: history, activeItems });
   })
 );
 

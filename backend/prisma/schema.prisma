@@ -61,6 +61,16 @@ enum ServiceStatus {
   BATAL
 }
 
+enum CashFlowType {
+  MASUK
+  KELUAR
+}
+
+enum CashShiftStatus {
+  OPEN
+  CLOSED
+}
+
 // ============ CABANG & AUTH, ROLE, MENU ============
 model Branch {
   id        String   @id @default(cuid())
@@ -78,6 +88,8 @@ model Branch {
   sales     Sale[]
   purchases Purchase[]
   services  ServiceOrder[]
+  financeEntries FinanceEntry[]
+  cashShifts     CashShift[]
   auditLogs AuditLog[]
 
   @@map("branches")
@@ -139,6 +151,9 @@ model User {
   sales     Sale[]
   purchases Purchase[]
   services  ServiceOrder[]
+  financeEntries FinanceEntry[]
+  openedShifts   CashShift[] @relation("ShiftOpenedBy")
+  closedShifts   CashShift[] @relation("ShiftClosedBy")
   movements StockMovement[]
 
   @@index([roleId])
@@ -238,6 +253,7 @@ model PaymentMethod {
   updatedAt DateTime       @updatedAt
   sales     Sale[]
   services  ServiceOrder[]
+  financeEntries FinanceEntry[]
 
   @@map("payment_methods")
 }
@@ -250,8 +266,9 @@ model Bank {
   accountHolder String         @db.VarChar(100)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  sales         Sale[]
-  services      ServiceOrder[]
+  sales          Sale[]
+  services       ServiceOrder[]
+  financeEntries FinanceEntry[]
 
   @@map("banks")
 }
@@ -560,6 +577,58 @@ model ServiceOrder {
   @@index([customerId])
   @@index([serviceTypeId])
   @@map("service_orders")
+}
+
+// ============ KEUANGAN & BUKA/TUTUP KASIR ============
+model FinanceEntry {
+  id              String        @id @default(cuid())
+  entryNo         String        @unique @db.VarChar(40)
+  branchId        String?
+  type            CashFlowType
+  category        String        @db.VarChar(80)
+  paymentMethodId String
+  bankId          String?
+  amount          Decimal       @db.Decimal(15, 2)
+  date            DateTime      @default(now())
+  note            String?       @db.VarChar(255)
+  userId          String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  branch        Branch?       @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  paymentMethod PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  bank          Bank?         @relation(fields: [bankId], references: [id], onDelete: SetNull)
+  user          User          @relation(fields: [userId], references: [id])
+
+  @@index([branchId])
+  @@index([date])
+  @@index([type])
+  @@index([bankId])
+  @@map("finance_entries")
+}
+
+model CashShift {
+  id           String          @id @default(cuid())
+  branchId     String?
+  openedById   String
+  closedById   String?
+  openedAt     DateTime        @default(now())
+  closedAt     DateTime?
+  openingCash  Decimal         @db.Decimal(15, 2)
+  expectedCash Decimal?        @db.Decimal(15, 2)
+  actualCash   Decimal?        @db.Decimal(15, 2)
+  difference   Decimal?        @db.Decimal(15, 2)
+  status       CashShiftStatus @default(OPEN)
+  openNote     String?         @db.VarChar(255)
+  closeNote    String?         @db.VarChar(255)
+
+  branch   Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  openedBy User    @relation("ShiftOpenedBy", fields: [openedById], references: [id])
+  closedBy User?   @relation("ShiftClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+
+  @@index([branchId])
+  @@index([status, openedAt])
+  @@map("cash_shifts")
 }
 
 model PrinterSetting {

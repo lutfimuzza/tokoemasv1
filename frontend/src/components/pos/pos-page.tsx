@@ -8,6 +8,7 @@ import { SaleMode } from "@/components/pos/sale-mode";
 import { BuybackMode } from "@/components/pos/buyback-mode";
 import { OtherMode } from "@/components/pos/other-mode";
 import { SupplierMode } from "@/components/pos/supplier-mode";
+import { ShiftBar } from "@/components/pos/shift-bar";
 
 const MODES = [
   { id: "sale", label: "Penjualan", short: "Jual", icon: ShoppingCart, hint: "Jual barang etalase ke konsumen" },
@@ -48,6 +49,7 @@ export function PosPage() {
           ))}
         </div>
       </div>
+      <ShiftBar />
       {mode === "sale" && <SaleMode />}
       {mode === "buyback" && <BuybackMode />}
       {mode === "other" && <OtherMode />}

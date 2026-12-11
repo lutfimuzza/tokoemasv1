@@ -34,16 +34,17 @@ export function Dialog({ open, onClose, title, description, size = "md", childre
     };
   }, [open, onClose]);
 
+  if (!open) return null;
+
   return (
-    <div className={cn("fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4", open ? "visible" : "invisible delay-200")}>
-      <div className={cn("absolute inset-0 bg-black/45 backdrop-blur-sm transition-opacity duration-200", open ? "opacity-100" : "opacity-0")} onClick={onClose} />
+    <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         className={cn(
-          "glass-strong relative max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl p-5 sm:p-6 transition-all duration-200 sm:rounded-3xl",
-          SIZE_CLS[size],
-          open ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"
+          "relative max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-amber-500/20 bg-[#fcf8ee] p-5 shadow-2xl sm:rounded-3xl sm:p-6 dark:bg-zinc-900",
+          SIZE_CLS[size]
         )}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
@@ -55,7 +56,7 @@ export function Dialog({ open, onClose, title, description, size = "md", childre
             <X />
           </Button>
         </div>
-        {open && children}
+        {children}
       </div>
     </div>
   );

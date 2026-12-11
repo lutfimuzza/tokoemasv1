@@ -26,6 +26,7 @@ const MENUS: M[] = [
       { name: "Stok Barang", icon: "Package", path: "/inventori/stok" },
       { name: "Kelola Barang", icon: "ArrowLeftRight", path: "/inventori/kelola" },
       { name: "Kelola Cucian", icon: "Sparkles", path: "/inventori/cucian" },
+      { name: "Data Lebur", icon: "Flame", path: "/inventori/lebur" },
       { name: "Histori Barang", icon: "History", path: "/inventori/histori" },
     ],
   },
@@ -44,6 +45,14 @@ const MENUS: M[] = [
       { name: "Pengaturan Front Store", icon: "SlidersHorizontal", path: "/cms/pengaturan" },
       { name: "Banner", icon: "Image", path: "/cms/banner" },
       { name: "Produk", icon: "Package", path: "/cms/produk" },
+    ],
+  },
+  {
+    name: "Keuangan", icon: "Landmark",
+    children: [
+      { name: "Ringkasan Keuangan", icon: "Wallet", path: "/keuangan/ringkasan" },
+      { name: "Arus Kas", icon: "ArrowLeftRight", path: "/keuangan/arus-kas" },
+      { name: "Buka / Tutup Kasir", icon: "Receipt", path: "/keuangan/kasir" },
     ],
   },
   {
@@ -86,7 +95,7 @@ async function main() {
   let order = 0;
   const allMenuIds: string[] = [];
   const kasirPaths = ["/dashboard", "/pos", "/penjualan/daftar", "/penjualan/ringkasan", "/penjualan/web", "/pembelian/daftar",
-    "/pembelian/ringkasan", "/layanan", "/inventori/stok", "/crm/customer", "/crm/kartu-member"];
+    "/pembelian/ringkasan", "/layanan", "/keuangan/kasir", "/inventori/stok", "/crm/customer", "/crm/kartu-member"];
   for (const m of MENUS) {
     let parent = await prisma.menu.findFirst({ where: { parentId: null, name: m.name } });
     const pdata = { name: m.name, icon: m.icon, path: m.path ?? null, sortOrder: ++order * 10 };

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Calendar, Eye, History, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
-import { gram } from "@/lib/format";
+import { gram, rupiah } from "@/lib/format";
 import { useToken } from "@/components/pos/shared";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ interface DailyDetail {
   qty: number;
   unitWeight: number;
   totalWeight: number;
+  amount: number;
   userName: string;
   note: string | null;
 }
@@ -32,10 +33,15 @@ interface DailyDetail {
 interface DailyRow {
   date: string;
   openingWeight: number;
+  openingValue: number;
   salesWeight: number;
+  salesValue: number;
   inWeight: number;
+  inValue: number;
   outWeight: number;
+  outValue: number;
   purchaseWeight: number;
+  purchaseValue: number;
   adjustWeight?: number;
   purchaseBreakdown: {
     buyback: number;
@@ -43,6 +49,7 @@ interface DailyRow {
     supplier: number;
   };
   closingWeight: number;
+  closingValue: number;
   detailCount: number;
   details: DailyDetail[];
 }
@@ -163,20 +170,33 @@ export default function HistoriBarangPage() {
                       {formatTanggal(r.date)}
                     </span>
                   </td>
-                  <td className="p-3 text-right font-medium">{gram(r.openingWeight)}</td>
-                  <td className="p-3 text-right text-rose-600 dark:text-rose-400">
-                    {r.salesWeight > 0 ? `- ${gram(r.salesWeight)}` : "0 g"}
+                  <td className="p-3 text-right">
+                    <div className="font-medium">{gram(r.openingWeight)}</div>
+                    <div className="text-[11px] text-muted-foreground">{rupiah(r.openingValue)}</div>
                   </td>
-                  <td className="p-3 text-right text-emerald-600 dark:text-emerald-400">
-                    {r.inWeight > 0 ? `+ ${gram(r.inWeight)}` : "0 g"}
+                  <td className="p-3 text-right">
+                    <div className="text-rose-600 dark:text-rose-400">
+                      {r.salesWeight > 0 ? `- ${gram(r.salesWeight)}` : "0 g"}
+                    </div>
+                    {r.salesValue > 0 && <div className="text-[11px] text-muted-foreground">{rupiah(r.salesValue)}</div>}
                   </td>
-                  <td className="p-3 text-right text-rose-600 dark:text-rose-400">
-                    {r.outWeight > 0 ? `- ${gram(r.outWeight)}` : "0 g"}
+                  <td className="p-3 text-right">
+                    <div className="text-emerald-600 dark:text-emerald-400">
+                      {r.inWeight > 0 ? `+ ${gram(r.inWeight)}` : "0 g"}
+                    </div>
+                    {r.inValue > 0 && <div className="text-[11px] text-muted-foreground">{rupiah(r.inValue)}</div>}
+                  </td>
+                  <td className="p-3 text-right">
+                    <div className="text-rose-600 dark:text-rose-400">
+                      {r.outWeight > 0 ? `- ${gram(r.outWeight)}` : "0 g"}
+                    </div>
+                    {r.outValue > 0 && <div className="text-[11px] text-muted-foreground">{rupiah(r.outValue)}</div>}
                   </td>
                   <td className="p-3 text-right">
                     <div className="font-medium text-emerald-600 dark:text-emerald-400">
                       {r.purchaseWeight > 0 ? `+ ${gram(r.purchaseWeight)}` : "0 g"}
                     </div>
+                    {r.purchaseValue > 0 && <div className="text-[11px] font-medium text-foreground/80">{rupiah(r.purchaseValue)}</div>}
                     {r.purchaseWeight > 0 && (
                       <div className="text-[11px] text-muted-foreground">
                         {[
@@ -189,7 +209,10 @@ export default function HistoriBarangPage() {
                       </div>
                     )}
                   </td>
-                  <td className="p-3 text-right font-bold text-amber-700 dark:text-amber-400">{gram(r.closingWeight)}</td>
+                  <td className="p-3 text-right">
+                    <div className="font-bold text-amber-700 dark:text-amber-400">{gram(r.closingWeight)}</div>
+                    <div className="text-[11px] font-medium text-muted-foreground">{rupiah(r.closingValue)}</div>
+                  </td>
                   <td className="p-3 text-right">
                     <Button
                       size="sm"
@@ -236,19 +259,25 @@ export default function HistoriBarangPage() {
               </div>
               <div className="grid grid-cols-2 gap-1.5 border-t pt-2 text-xs">
                 <div className="text-muted-foreground">Berat Awal</div>
-                <div className="text-right font-medium">{gram(r.openingWeight)}</div>
+                <div className="text-right font-medium">{gram(r.openingWeight)} · {rupiah(r.openingValue)}</div>
                 <div className="text-muted-foreground">Penjualan</div>
-                <div className="text-right text-rose-600">{r.salesWeight > 0 ? `- ${gram(r.salesWeight)}` : "0 g"}</div>
+                <div className="text-right text-rose-600">
+                  {r.salesWeight > 0 ? `- ${gram(r.salesWeight)} (${rupiah(r.salesValue)})` : "0 g"}
+                </div>
                 <div className="text-muted-foreground">Stok Masuk</div>
-                <div className="text-right text-emerald-600">{r.inWeight > 0 ? `+ ${gram(r.inWeight)}` : "0 g"}</div>
+                <div className="text-right text-emerald-600">
+                  {r.inWeight > 0 ? `+ ${gram(r.inWeight)} (${rupiah(r.inValue)})` : "0 g"}
+                </div>
                 <div className="text-muted-foreground">Stok Keluar</div>
-                <div className="text-right text-rose-600">{r.outWeight > 0 ? `- ${gram(r.outWeight)}` : "0 g"}</div>
+                <div className="text-right text-rose-600">
+                  {r.outWeight > 0 ? `- ${gram(r.outWeight)} (${rupiah(r.outValue)})` : "0 g"}
+                </div>
                 <div className="text-muted-foreground">Pembelian</div>
                 <div className="text-right text-emerald-600">
-                  {r.purchaseWeight > 0 ? `+ ${gram(r.purchaseWeight)}` : "0 g"}
+                  {r.purchaseWeight > 0 ? `+ ${gram(r.purchaseWeight)} (${rupiah(r.purchaseValue)})` : "0 g"}
                 </div>
                 <div className="font-semibold">Stok Akhir</div>
-                <div className="text-right font-bold text-amber-700 dark:text-amber-400">{gram(r.closingWeight)}</div>
+                <div className="text-right font-bold text-amber-700 dark:text-amber-400">{gram(r.closingWeight)} · {rupiah(r.closingValue)}</div>
               </div>
             </Card>
           ))
@@ -280,22 +309,22 @@ export default function HistoriBarangPage() {
               <div>
                 <span className="text-muted-foreground">Berat Awal</span>
                 <p className="font-semibold">{gram(selected.openingWeight)}</p>
+                <p className="text-[11px] text-muted-foreground">{rupiah(selected.openingValue)}</p>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Penjualan</span>
+                <p className="font-semibold text-rose-600">{selected.salesWeight > 0 ? `- ${gram(selected.salesWeight)}` : "0 g"}</p>
+                <p className="text-[11px] text-muted-foreground">{rupiah(selected.salesValue)}</p>
               </div>
               <div>
                 <span className="text-muted-foreground">Pembelian</span>
                 <p className="font-semibold text-emerald-600">+ {gram(selected.purchaseWeight)}</p>
+                <p className="text-[11px] text-muted-foreground">{rupiah(selected.purchaseValue)}</p>
               </div>
-              {Boolean(selected.adjustWeight) && (
-                <div>
-                  <span className="text-muted-foreground">Susut / Selisih</span>
-                  <p className="font-semibold text-amber-600">
-                    {(selected.adjustWeight ?? 0) > 0 ? `+ ${gram(selected.adjustWeight!)}` : `- ${gram(Math.abs(selected.adjustWeight!))}`}
-                  </p>
-                </div>
-              )}
               <div>
                 <span className="text-muted-foreground">Stok Akhir</span>
                 <p className="font-bold text-amber-700 dark:text-amber-400">{gram(selected.closingWeight)}</p>
+                <p className="text-[11px] text-muted-foreground">{rupiah(selected.closingValue)}</p>
               </div>
             </div>
 
@@ -343,16 +372,21 @@ export default function HistoriBarangPage() {
                           {d.note ? ` · ${d.note}` : ""}
                         </p>
                       </div>
-                      <div
-                        className={`shrink-0 text-right font-bold ${
-                          isAdd
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : isSub
-                              ? "text-rose-600 dark:text-rose-400"
-                              : "text-muted-foreground"
-                        }`}
-                      >
-                        {isAdd ? `+ ${gram(d.totalWeight)}` : isSub ? `- ${gram(d.totalWeight)}` : gram(d.totalWeight)}
+                      <div className="shrink-0 text-right">
+                        <div
+                          className={`font-bold ${
+                            isAdd
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : isSub
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-muted-foreground"
+                          }`}
+                        >
+                          {isAdd ? `+ ${gram(d.totalWeight)}` : isSub ? `- ${gram(d.totalWeight)}` : gram(d.totalWeight)}
+                        </div>
+                        {d.amount > 0 && (
+                          <div className="text-xs font-medium text-muted-foreground">{rupiah(d.amount)}</div>
+                        )}
                       </div>
                     </div>
                   );

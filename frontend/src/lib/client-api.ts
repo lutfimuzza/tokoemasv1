@@ -25,11 +25,18 @@ export async function apiFetch<T = any>(path: string, token: string, init: Reque
       ...(init.headers ?? {}),
     },
   });
-  const json = await res.json().catch(() => ({}));
+  const json = await res.json().catch(() => null);
   if (!res.ok) {
     const fe = json?.errors?.fieldErrors as Record<string, string[]> | undefined;
     const first = fe && Object.values(fe).flat()[0];
     throw new Error(first ?? json?.message ?? "Terjadi kesalahan");
+  }
+  if (json === null || typeof json !== "object") {
+    throw new Error("Respons server tidak valid. Muat ulang halaman atau coba lagi sebentar.");
+  }
+  // Pastikan halaman daftar tidak crash bila server tidak mengirim meta paginasi
+  if (Array.isArray(json.data) && !json.meta) {
+    json.meta = { page: 1, pageSize: json.data.length || 10, total: json.data.length };
   }
   return json as T;
 }
