@@ -44,6 +44,7 @@ interface SummaryData {
     supplierTotal: number;
     barangLuarTotal: number;
     manualOutTotal: number;
+    withdrawalTotal?: number;
     totalExpense: number;
     netCashflow: number;
   };
@@ -265,6 +266,10 @@ export default function RingkasanKeuanganPage() {
                 <div className="flex justify-between">
                   <span>Pengeluaran Operasional</span>
                   <span className="font-medium">{rupiah(data.periodSummary.manualOutTotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Kas Keluar (Penarikan Dana)</span>
+                  <span className="font-medium">{rupiah(data.periodSummary.withdrawalTotal ?? 0)}</span>
                 </div>
               </div>
             </Card>

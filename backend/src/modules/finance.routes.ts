@@ -102,6 +102,7 @@ financeRouter.get(
     let supplierTotal = 0;
     let barangLuarTotal = 0;
     let manualOutTotal = 0;
+    let withdrawalTotal = 0;
 
     for (const s of salesAll) {
       const amt = Number(s.total);
@@ -164,7 +165,10 @@ financeRouter.get(
         } else {
           cashOut += amt;
         }
-        if (e.date >= fromDate) manualOutTotal += amt;
+        if (e.date >= fromDate) {
+          if (e.type === "PENARIKAN") withdrawalTotal += amt;
+          else manualOutTotal += amt;
+        }
       }
     }
 
@@ -191,7 +195,7 @@ financeRouter.get(
     );
 
     const totalIncome = Math.round(salesTotal + servicesTotal + manualInTotal);
-    const totalExpense = Math.round(buybackTotal + supplierTotal + barangLuarTotal + manualOutTotal);
+    const totalExpense = Math.round(buybackTotal + supplierTotal + barangLuarTotal + manualOutTotal + withdrawalTotal);
 
     res.json({
       success: true,
@@ -219,6 +223,7 @@ financeRouter.get(
           supplierTotal: Math.round(supplierTotal),
           barangLuarTotal: Math.round(barangLuarTotal),
           manualOutTotal: Math.round(manualOutTotal),
+          withdrawalTotal: Math.round(withdrawalTotal),
           totalExpense,
           netCashflow: totalIncome - totalExpense,
         },
@@ -240,7 +245,7 @@ financeRouter.get(
     const { fromDate, toDate } = parsePeriod(req.query);
     const bWhere = branchId ? { branchId } : {};
 
-    const typeFilter = String(req.query.type ?? "").trim(); // MASUK | KELUAR
+    const typeFilter = String(req.query.type ?? "").trim(); // MASUK | KELUAR | PENARIKAN
     const sourceFilter = String(req.query.source ?? "").trim(); // SALE | PURCHASE | SERVICE | MANUAL
     const paymentTypeFilter = String(req.query.paymentType ?? "").trim(); // NON_BANK | BANK
     const bankIdFilter = String(req.query.bankId ?? "").trim();
@@ -304,6 +309,7 @@ financeRouter.get(
       source: "SALE" | "SERVICE" | "PURCHASE" | "MANUAL";
       category: string;
       direction: "MASUK" | "KELUAR";
+      entryType: "MASUK" | "KELUAR" | "PENARIKAN";
       amount: number;
       paymentMethodId: string | null;
       paymentMethodName: string;
@@ -326,6 +332,7 @@ financeRouter.get(
         source: "SALE",
         category: "Penjualan",
         direction: "MASUK",
+        entryType: "MASUK",
         amount: Math.round(Number(s.total)),
         paymentMethodId: s.paymentMethodId,
         paymentMethodName: s.paymentMethod.name,
@@ -347,6 +354,7 @@ financeRouter.get(
         source: "SERVICE",
         category: `Layanan (${sv.serviceType.name})`,
         direction: "MASUK",
+        entryType: "MASUK",
         amount: Math.round(Number(sv.fee)),
         paymentMethodId: sv.paymentMethodId,
         paymentMethodName: sv.paymentMethod.name,
@@ -368,6 +376,7 @@ financeRouter.get(
         source: "PURCHASE",
         category: p.purchaseType.name,
         direction: "KELUAR",
+        entryType: "KELUAR",
         amount: Math.round(Number(p.totalPrice)),
         paymentMethodId: null,
         paymentMethodName: "Tunai",
@@ -388,7 +397,8 @@ financeRouter.get(
         refNo: e.entryNo,
         source: "MANUAL",
         category: e.category,
-        direction: e.type,
+        direction: e.type === "MASUK" ? "MASUK" : "KELUAR",
+        entryType: e.type,
         amount: Math.round(Number(e.amount)),
         paymentMethodId: e.paymentMethodId,
         paymentMethodName: e.paymentMethod.name,
@@ -404,7 +414,9 @@ financeRouter.get(
 
     const filtered = rows
       .filter((r) => {
-        if (typeFilter && r.direction !== typeFilter) return false;
+        if (typeFilter === "MASUK" && r.direction !== "MASUK") return false;
+        if (typeFilter === "KELUAR" && r.entryType !== "KELUAR") return false;
+        if (typeFilter === "PENARIKAN" && r.entryType !== "PENARIKAN") return false;
         if (paymentTypeFilter && r.paymentType !== paymentTypeFilter) return false;
         if (bankIdFilter && r.bankId !== bankIdFilter) return false;
         if (q) {
@@ -428,7 +440,7 @@ financeRouter.get(
 
 /* ============================== INPUT KAS MANUAL (OPERASIONAL) ============================== */
 const entryBody = z.object({
-  type: z.enum(["MASUK", "KELUAR"]),
+  type: z.enum(["MASUK", "KELUAR", "PENARIKAN"]),
   category: z.string().trim().min(1, "Kategori wajib diisi").max(80),
   paymentMethodId: z.string().min(1, "Pilih metode pembayaran"),
   bankId: z.string().optional().nullable().transform((v) => v || null),

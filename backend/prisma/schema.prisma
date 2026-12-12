@@ -64,6 +64,7 @@ enum ServiceStatus {
 enum CashFlowType {
   MASUK
   KELUAR
+  PENARIKAN
 }
 
 enum CashShiftStatus {

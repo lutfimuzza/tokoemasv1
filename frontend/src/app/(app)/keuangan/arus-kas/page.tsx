@@ -21,6 +21,7 @@ interface LedgerRow {
   source: "SALE" | "SERVICE" | "PURCHASE" | "MANUAL";
   category: string;
   direction: "MASUK" | "KELUAR";
+  entryType?: "MASUK" | "KELUAR" | "PENARIKAN";
   amount: number;
   paymentMethodId: string | null;
   paymentMethodName: string;
@@ -45,8 +46,14 @@ const CATEGORIES_OUT = [
   "Sewa Toko",
   "Perlengkapan & Kemasan",
   "Ongkos Tukang Luar",
-  "Tarik / Setor Bank",
   "Lainnya",
+];
+
+const CATEGORIES_WITHDRAWAL = [
+  "Penarikan Dana / Prive",
+  "Setoran ke Pemilik",
+  "Tarik / Pindah Dana Bank",
+  "Penarikan Lainnya",
 ];
 
 function jakartaYmd(daysAgo = 0) {
@@ -73,7 +80,7 @@ export default function ArusKasPage() {
   // Modal tambah / edit kas manual
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<LedgerRow | null>(null);
-  const [type, setType] = useState<"MASUK" | "KELUAR">("KELUAR");
+  const [type, setType] = useState<"MASUK" | "KELUAR" | "PENARIKAN">("KELUAR");
   const [category, setCategory] = useState(CATEGORIES_OUT[0]);
   const [amount, setAmount] = useState("");
   const [paymentMethodId, setPaymentMethodId] = useState("");
@@ -110,10 +117,16 @@ export default function ArusKasPage() {
     return () => clearTimeout(t);
   }, [load]);
 
-  function openCreate(defaultType: "MASUK" | "KELUAR" = "KELUAR") {
+  function openCreate(defaultType: "MASUK" | "KELUAR" | "PENARIKAN" = "KELUAR") {
     setEditing(null);
     setType(defaultType);
-    setCategory(defaultType === "MASUK" ? CATEGORIES_IN[0] : CATEGORIES_OUT[0]);
+    setCategory(
+      defaultType === "MASUK"
+        ? CATEGORIES_IN[0]
+        : defaultType === "PENARIKAN"
+          ? CATEGORIES_WITHDRAWAL[0]
+          : CATEGORIES_OUT[0]
+    );
     setAmount("");
     setPaymentMethodId(payments[0]?.id ?? "");
     setBankId("");
@@ -124,7 +137,7 @@ export default function ArusKasPage() {
 
   function openEdit(r: LedgerRow) {
     setEditing(r);
-    setType(r.direction);
+    setType(r.entryType ?? r.direction);
     setCategory(r.category);
     setAmount(String(r.amount));
     setPaymentMethodId(r.paymentMethodId ?? payments[0]?.id ?? "");
@@ -196,9 +209,12 @@ export default function ArusKasPage() {
             Buku kas gabungan otomatis (Penjualan, Layanan, Pembelian) dan pencatatan operasional manual.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => openCreate("MASUK")}>
             <Plus className="size-4 text-emerald-600" /> Kas Masuk
+          </Button>
+          <Button variant="outline" onClick={() => openCreate("PENARIKAN")}>
+            <Plus className="size-4 text-amber-600" /> Kas Keluar
           </Button>
           <Button onClick={() => openCreate("KELUAR")}>
             <Plus className="size-4" /> Pengeluaran
@@ -233,7 +249,8 @@ export default function ArusKasPage() {
         <Select value={dir} onChange={(e) => setDir(e.target.value)}>
           <option value="">Masuk &amp; Keluar</option>
           <option value="MASUK">Kas Masuk</option>
-          <option value="KELUAR">Kas Keluar</option>
+          <option value="KELUAR">Pengeluaran</option>
+          <option value="PENARIKAN">Kas Keluar (Penarikan)</option>
         </Select>
         <Select value={bankFilter} onChange={(e) => setBankFilter(e.target.value)}>
           <option value="">Semua Akun / Bank</option>
@@ -297,7 +314,12 @@ export default function ArusKasPage() {
                         )}
                         <span className="font-semibold">{r.refNo}</span>
                       </div>
-                      <div className="text-xs text-muted-foreground">{r.category}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>{r.category}</span>
+                        {r.entryType === "PENARIKAN" && (
+                          <Badge variant="gold" className="px-1.5 py-0 text-[10px]">Kas Keluar</Badge>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-2.5">
                       <Badge variant={r.paymentType === "BANK" ? "gold" : "muted"}>{r.paymentMethodName}</Badge>
@@ -331,7 +353,10 @@ export default function ArusKasPage() {
           {rows.map((r) => (
             <div key={r.id} className="space-y-1.5 p-4 text-sm">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">{r.refNo} · {r.category}</span>
+                <span className="font-semibold">
+                  {r.refNo} · {r.category}
+                  {r.entryType === "PENARIKAN" ? " (Kas Keluar)" : ""}
+                </span>
                 <span className={`font-bold ${r.direction === "MASUK" ? "text-emerald-600" : "text-rose-600"}`}>
                   {r.direction === "MASUK" ? "+ " : "- "}{rupiah(r.amount)}
                 </span>
@@ -354,32 +379,57 @@ export default function ArusKasPage() {
 
       <Dialog open={open} onClose={() => setOpen(false)} title={editing ? `Edit Catatan ${editing.refNo}` : "Catat Arus Kas Manual"}>
         <form onSubmit={submit} className="space-y-3">
-          <div className="grid grid-cols-2 gap-2">
-            {(["MASUK", "KELUAR"] as const).map((t) => (
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { value: "MASUK", label: "Kas Masuk" },
+                { value: "KELUAR", label: "Pengeluaran" },
+                { value: "PENARIKAN", label: "Kas Keluar" },
+              ] as const
+            ).map((opt) => (
               <button
-                key={t}
+                key={opt.value}
                 type="button"
                 onClick={() => {
+                  const t = opt.value;
                   setType(t);
-                  if (t === "MASUK" && (!category || CATEGORIES_OUT.includes(category))) {
-                    setCategory(CATEGORIES_IN[0]);
-                  } else if (t === "KELUAR" && (!category || CATEGORIES_IN.includes(category))) {
-                    setCategory(CATEGORIES_OUT[0]);
+                  const allDefaults = [...CATEGORIES_IN, ...CATEGORIES_OUT, ...CATEGORIES_WITHDRAWAL];
+                  if (!category || allDefaults.includes(category)) {
+                    setCategory(
+                      t === "MASUK"
+                        ? CATEGORIES_IN[0]
+                        : t === "PENARIKAN"
+                          ? CATEGORIES_WITHDRAWAL[0]
+                          : CATEGORIES_OUT[0]
+                    );
                   }
                 }}
                 className={`rounded-xl py-2 text-sm font-medium transition ${
-                  type === t ? "gold-gradient" : "border border-border text-muted-foreground"
+                  type === opt.value ? "gold-gradient" : "border border-border text-muted-foreground"
                 }`}
               >
-                {t === "MASUK" ? "Kas Masuk" : "Kas Keluar"}
+                {opt.label}
               </button>
             ))}
           </div>
 
-          <Field label={type === "MASUK" ? "Kategori Pemasukan *" : "Kategori Pengeluaran *"}>
+          <Field
+            label={
+              type === "MASUK"
+                ? "Kategori Pemasukan *"
+                : type === "PENARIKAN"
+                  ? "Kategori Penarikan / Kas Keluar *"
+                  : "Kategori Pengeluaran *"
+            }
+          >
             <Input list="finance-categories" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Pilih atau ketik kategori..." />
             <datalist id="finance-categories">
-              {(type === "MASUK" ? CATEGORIES_IN : CATEGORIES_OUT).map((c) => <option key={c} value={c} />)}
+              {(type === "MASUK"
+                ? CATEGORIES_IN
+                : type === "PENARIKAN"
+                  ? CATEGORIES_WITHDRAWAL
+                  : CATEGORIES_OUT
+              ).map((c) => <option key={c} value={c} />)}
             </datalist>
           </Field>
 
