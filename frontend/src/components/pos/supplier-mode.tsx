@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -59,6 +59,7 @@ export function SupplierMode() {
   const [lines, setLines] = useState<Line[]>([blank()]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [priceModal, setPriceModal] = useState<{ id: string; code: string; sellPrice: string } | null>(null);
   const [savingPrice, setSavingPrice] = useState(false);
   const [done, setDone] = useState<{ invoiceNo: string; total: string; qty: number; supplier: string } | null>(null);
@@ -98,6 +99,7 @@ export function SupplierMode() {
   const total = lines.reduce((s, l) => s + sub(l), 0);
 
   async function submit() {
+    if (busyRef.current) return;
     if (!supplierId) return toast.error("Pilih supplier terlebih dahulu");
     for (const [i, l] of lines.entries()) {
       const n = `Barang ${i + 1}`;
@@ -113,6 +115,7 @@ export function SupplierMode() {
       if (sub(l) < 0) return toast.error(`${n}: potongan melebihi harga beli`);
     }
 
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await apiFetch("/pos/purchase-supplier", token, {
@@ -154,6 +157,7 @@ export function SupplierMode() {
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

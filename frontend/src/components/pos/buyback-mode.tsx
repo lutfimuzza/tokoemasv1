@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Plus, ScanLine, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -93,6 +93,7 @@ export function BuybackMode() {
 
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [done, setDone] = useState<{ invoiceNo: string; total: string; qty: number } | null>(null);
 
   async function search(e?: React.FormEvent) {
@@ -118,6 +119,7 @@ export function BuybackMode() {
     setManualLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
 
   async function submitManual() {
+    if (busyRef.current) return;
     for (const [i, l] of manualLines.entries()) {
       const n = `Barang ${i + 1}`;
       if (!l.series.trim()) return toast.error(`${n}: seri wajib diisi`);
@@ -127,6 +129,7 @@ export function BuybackMode() {
       if (!(Number(l.price) > 0)) return toast.error(`${n}: isi harga beli per gram`);
       if (manualSub(l) < 0) return toast.error(`${n}: potongan melebihi harga beli`);
     }
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await apiFetch("/pos/buyback-manual", token, {
@@ -155,14 +158,17 @@ export function BuybackMode() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function submit() {
+    if (busyRef.current) return;
     if (!cart.length) return toast.error("Pilih barang yang akan di-buyback");
     if (cart.some((l) => !(Number(l.price) > 0))) return toast.error("Isi harga beli per gram");
     if (cart.some((l) => lineSub(l) < 0)) return toast.error("Potongan melebihi harga beli");
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await apiFetch("/pos/buyback", token, {
@@ -179,6 +185,7 @@ export function BuybackMode() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

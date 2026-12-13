@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Image as ImageIcon, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { assetUrl } from "@/lib/api";
@@ -29,6 +29,7 @@ export default function CmsBannerPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Banner | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const [title, setTitle] = useState("");
   const [subtitle, setSubtitle] = useState("");
@@ -78,7 +79,9 @@ export default function CmsBannerPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!editing && !file) return toast.error("Pilih gambar banner terlebih dahulu");
+    savingRef.current = true;
     setSaving(true);
     try {
       const fd = new FormData();
@@ -99,6 +102,7 @@ export default function CmsBannerPage() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

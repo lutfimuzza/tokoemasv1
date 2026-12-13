@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -158,6 +158,7 @@ export function CrudPage({ config }: { config: CrudConfig }) {
   const [optionsReady, setOptionsReady] = useState(false);
   const [dialog, setDialog] = useState<{ row?: any } | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [toDelete, setToDelete] = useState<any | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -204,6 +205,8 @@ export function CrudPage({ config }: { config: CrudConfig }) {
   }, [token, config.fields]);
 
   async function save(values: any) {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const editing = dialog?.row;
@@ -217,6 +220,7 @@ export function CrudPage({ config }: { config: CrudConfig }) {
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

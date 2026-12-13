@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -88,6 +88,7 @@ export function StorefrontClient({
   const [customerPhone, setCustomerPhone] = useState("");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [orderDone, setOrderDone] = useState<{
     orderNo: string;
     estimatedTotal: number;
@@ -151,10 +152,12 @@ export function StorefrontClient({
 
   async function submitOrder(e: React.FormEvent) {
     e.preventDefault();
+    if (submittingRef.current) return;
     if (!cart.length) return toast.error("Keranjang masih kosong");
     if (!customerName.trim()) return toast.error("Nama wajib diisi");
     if (customerPhone.trim().length < 6) return toast.error("No. WhatsApp/HP wajib diisi");
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const res = await fetch(`${PUBLIC_API_URL}/cms/public/orders`, {
@@ -182,6 +185,7 @@ export function StorefrontClient({
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }

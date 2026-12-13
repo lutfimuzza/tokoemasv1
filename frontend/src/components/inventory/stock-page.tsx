@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -162,6 +162,7 @@ export function StockPage() {
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState<{ item?: Item } | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [toDelete, setToDelete] = useState<Item | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -207,6 +208,8 @@ export function StockPage() {
   }, [load]);
 
   async function save(v: any, file: File | null) {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       const fd = new FormData();
@@ -220,6 +223,7 @@ export function StockPage() {
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

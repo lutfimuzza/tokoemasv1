@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, LockOpen, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -50,6 +50,7 @@ export function ShiftBar({
   const [actualCash, setActualCash] = useState("");
   const [closeNote, setCloseNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!token) {
@@ -77,6 +78,8 @@ export function ShiftBar({
 
   async function handleOpen(e: React.FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       await apiFetch("/finance/shifts/open", token, {
@@ -91,13 +94,16 @@ export function ShiftBar({
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleClose(e: React.FormEvent) {
     e.preventDefault();
+    if (busyRef.current) return;
     if (!data) return;
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await apiFetch("/finance/shifts/close", token, {
@@ -117,6 +123,7 @@ export function ShiftBar({
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

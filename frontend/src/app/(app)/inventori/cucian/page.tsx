@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Flame, History, Loader2, Plus, Search, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -52,6 +52,7 @@ export default function KelolaCucianPage() {
   const [newWeight, setNewWeight] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   // Modal kirim etalase -> cuci poles
   const [sendOpen, setSendOpen] = useState(false);
@@ -90,6 +91,7 @@ export default function KelolaCucianPage() {
 
   async function submitProcess(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!target) return;
     const n = Number(qty);
     const w = Number(newWeight);
@@ -98,6 +100,7 @@ export default function KelolaCucianPage() {
     }
     if (!(w > 0)) return toast.error("Berat harus > 0");
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await apiFetch("/inventory/status", token, {
@@ -120,17 +123,20 @@ export default function KelolaCucianPage() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
 
   async function submitSend(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!sendItem) return toast.error("Pilih barang etalase terlebih dahulu");
     const n = Number(sendQty);
     if (!Number.isInteger(n) || n < 1 || n > sendItem.stock) {
       return toast.error(`Jumlah harus 1–${sendItem.stock}`);
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       await apiFetch("/inventory/status", token, {
@@ -151,6 +157,7 @@ export default function KelolaCucianPage() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

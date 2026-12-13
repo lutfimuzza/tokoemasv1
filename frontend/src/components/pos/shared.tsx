@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { CheckCircle2, Loader2, Printer, QrCode, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -56,6 +56,7 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
   const [types, setTypes] = useState<Option[]>([]);
   const [form, setForm] = useState({ name: "", phone: "", customerTypeId: "", address: "" });
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   async function lookupMemberCode(raw: string) {
     const code = raw.trim();
@@ -115,8 +116,10 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
 
   async function submitCreate(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!form.name.trim()) return toast.error("Nama wajib diisi");
     if (!form.customerTypeId) return toast.error("Pilih jenis pelanggan");
+    savingRef.current = true;
     setSaving(true);
     try {
       const res = await apiFetch<{ data: CustomerLite }>("/customers", token, {
@@ -131,6 +134,7 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

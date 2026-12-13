@@ -13,6 +13,12 @@ export function setSelectedBranchId(id: string) {
   document.cookie = `${BRANCH_KEY}=${encodeURIComponent(id)}; path=/; max-age=2592000; SameSite=Lax`;
 }
 
+export function clearSelectedBranchId() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem(BRANCH_KEY);
+  document.cookie = `${BRANCH_KEY}=; path=/; max-age=0; SameSite=Lax`;
+}
+
 export async function apiFetch<T = any>(path: string, token: string, init: RequestInit = {}): Promise<T> {
   const isForm = init.body instanceof FormData;
   const branchId = getSelectedBranchId();

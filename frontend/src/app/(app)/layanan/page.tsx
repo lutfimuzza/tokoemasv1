@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Pencil, Plus, Search, Trash2, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -72,6 +72,7 @@ export default function LayananPage() {
   const [note, setNote] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     if (!token) return;
@@ -134,6 +135,7 @@ export default function LayananPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!serviceTypeId) return toast.error("Pilih jenis layanan");
     if (!itemTypeId) return toast.error("Pilih jenis barang");
     if (!(Number(weight) > 0)) return toast.error("Berat harus > 0");
@@ -141,6 +143,7 @@ export default function LayananPage() {
     if (!paymentMethodId) return toast.error("Pilih metode pembayaran");
     if (selectedPayment?.type === "BANK" && !bankId) return toast.error("Pilih bank");
 
+    savingRef.current = true;
     setSaving(true);
     try {
       const fd = new FormData();
@@ -165,6 +168,7 @@ export default function LayananPage() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

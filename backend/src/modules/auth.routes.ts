@@ -70,9 +70,10 @@ authRouter.get(
     const tree = list
       .filter((m) => !m.parentId)
       .map((p) => ({ ...p, children: list.filter((c) => c.parentId === p.id) }));
-    const branches = isSuper
-      ? await prisma.branch.findMany({ where: { isActive: true }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } })
-      : [];
+    const branches =
+      isSuper || !authUser.branchId
+        ? await prisma.branch.findMany({ where: { isActive: true }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } })
+        : [];
     res.json({ success: true, data: { user: authUser, menus: tree, branches } });
   })
 );

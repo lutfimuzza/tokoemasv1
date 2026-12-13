@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownLeft, ArrowUpRight, Loader2, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -103,6 +103,7 @@ export default function ArusKasPage() {
   const [entryDate, setEntryDate] = useState(() => jakartaYmd(0));
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -181,6 +182,7 @@ export default function ArusKasPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!category.trim()) return toast.error("Kategori wajib diisi");
     if (!(Number(amount) > 0)) return toast.error("Nominal harus > 0");
     if (!paymentMethodId) return toast.error("Pilih metode pembayaran");
@@ -195,6 +197,7 @@ export default function ArusKasPage() {
           ? new Date().toISOString()
           : `${entryDate}T${new Date().toTimeString().slice(0, 8)}+07:00`;
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await apiFetch(editing ? `/finance/entries/${editing.id}` : "/finance/entries", token, {
@@ -216,6 +219,7 @@ export default function ArusKasPage() {
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -260,30 +264,30 @@ export default function ArusKasPage() {
             <h2 className="font-semibold">Saldo Akun per {to}</h2>
             <span className="text-xs text-muted-foreground">Diperbarui dari mutasi sampai tanggal akhir filter</span>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(175px,1fr))]">
             <Card className="p-4">
               <p className="text-xs text-muted-foreground">Saldo Tunai</p>
-              <p className="mt-1 text-xl font-bold">{rupiah(accountBalances.cashBalance)}</p>
+              <p className="mt-1 text-lg font-bold xl:text-xl">{rupiah(accountBalances.cashBalance)}</p>
             </Card>
             {accountBalances.banks.map((bank) => (
               <Card key={bank.id} className="p-4">
-                <p className="text-xs text-muted-foreground">{bank.name} · {bank.accountNumber}</p>
-                <p className="mt-1 text-xl font-bold">{rupiah(bank.balance)}</p>
+                <p className="truncate text-xs text-muted-foreground">{bank.name} · {bank.accountNumber}</p>
+                <p className="mt-1 text-lg font-bold xl:text-xl">{rupiah(bank.balance)}</p>
               </Card>
             ))}
             {accountBalances.otherBankBalance !== 0 && (
               <Card className="p-4">
                 <p className="text-xs text-muted-foreground">Bank tanpa rekening terpilih</p>
-                <p className="mt-1 text-xl font-bold">{rupiah(accountBalances.otherBankBalance)}</p>
+                <p className="mt-1 text-lg font-bold xl:text-xl">{rupiah(accountBalances.otherBankBalance)}</p>
               </Card>
             )}
             <Card className="p-4">
               <p className="text-xs text-muted-foreground">Total Saldo Bank</p>
-              <p className="mt-1 text-xl font-bold">{rupiah(accountBalances.totalBankBalance)}</p>
+              <p className="mt-1 text-lg font-bold xl:text-xl">{rupiah(accountBalances.totalBankBalance)}</p>
             </Card>
-            <Card className="p-4 ring-1 ring-amber-500/30 lg:col-start-4">
+            <Card className="p-4 ring-1 ring-amber-500/30 sm:col-span-2 lg:col-span-1">
               <p className="text-xs text-muted-foreground">Total Kas &amp; Bank</p>
-              <p className="gold-text mt-1 text-xl font-bold">{rupiah(accountBalances.totalLiquid)}</p>
+              <p className="gold-text mt-1 text-lg font-bold xl:text-xl">{rupiah(accountBalances.totalLiquid)}</p>
             </Card>
           </div>
         </div>
@@ -292,22 +296,22 @@ export default function ArusKasPage() {
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
           <p className="text-xs text-muted-foreground">Total Masuk (Terfilter)</p>
-          <p className="mt-1 text-2xl font-bold text-emerald-600">+ {rupiah(summary.totalIn)}</p>
+          <p className="mt-1 text-xl font-bold text-emerald-600 xl:text-2xl">+ {rupiah(summary.totalIn)}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs text-muted-foreground">Total Keluar (Terfilter)</p>
-          <p className="mt-1 text-2xl font-bold text-rose-600">- {rupiah(summary.totalOut)}</p>
+          <p className="mt-1 text-xl font-bold text-rose-600 xl:text-2xl">- {rupiah(summary.totalOut)}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs text-muted-foreground">Selisih Bersih ({summary.count} transaksi)</p>
-          <p className={`mt-1 text-2xl font-bold ${summary.net >= 0 ? "text-amber-700 dark:text-amber-400" : "text-rose-600"}`}>
+          <p className={`mt-1 text-xl font-bold xl:text-2xl ${summary.net >= 0 ? "text-amber-700 dark:text-amber-400" : "text-rose-600"}`}>
             {rupiah(summary.net)}
           </p>
         </Card>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6">
-        <div className="relative lg:col-span-2">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
+        <div className="relative sm:col-span-2 lg:col-span-2">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari faktur, kategori, bank, catatan..." className="pl-9" />
         </div>
@@ -343,7 +347,7 @@ export default function ArusKasPage() {
       </div>
 
       <Card className="overflow-hidden">
-        <div className="hidden overflow-x-auto md:block">
+        <div className="hidden overflow-x-auto lg:block">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -416,7 +420,7 @@ export default function ArusKasPage() {
           </table>
         </div>
 
-        <div className="divide-y md:hidden">
+        <div className="divide-y lg:hidden">
           {rows.map((r) => (
             <div key={r.id} className="space-y-1.5 p-4 text-sm">
               <div className="flex items-center justify-between gap-2">

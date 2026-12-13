@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Camera, Loader2, Minus, Plus, Search, ShoppingCart, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -54,6 +54,7 @@ export function SaleMode() {
   const [payOpen, setPayOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [camItemId, setCamItemId] = useState<string | null>(null);
   const [done, setDone] = useState<{ sale: PrintableSale; items: number } | null>(null);
 
@@ -140,12 +141,14 @@ export function SaleMode() {
 
   async function checkout(e?: React.FormEvent) {
     e?.preventDefault();
+    if (busyRef.current) return;
     if (!cart.length) return toast.error("Keranjang kosong");
     if (!paymentId) return toast.error("Pilih metode pembayaran");
     if (payment?.type === "BANK" && !bankId) return toast.error("Pilih bank");
     if (paidNum < total) return toast.error("Nominal dibayar kurang dari total");
     if (cart.some((l) => !(Number(l.pricePerGram) > 0))) return toast.error("Harga per gram harus lebih dari 0");
     if (cart.some((l) => lineTotal(l) < 0)) return toast.error("Diskon melebihi subtotal");
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await apiFetch("/pos/sale", token, {
@@ -181,6 +184,7 @@ export function SaleMode() {
       toast.error((err as Error).message);
       setReload((n) => n + 1); // stok bisa berubah
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

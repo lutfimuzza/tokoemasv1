@@ -242,7 +242,7 @@ export function UsersPage() {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="ubranch">Cabang</Label>
             <Select id="ubranch" value={form.branchId} onChange={(e) => setForm((s) => ({ ...s, branchId: e.target.value }))}>
-              <option value="">Semua Cabang (khusus Superadmin)</option>
+              <option value="">Semua Cabang (Pilih saat masuk)</option>
               {branches.map((b) => <option key={b.id} value={b.id}>{b.code} · {b.name}</option>)}
             </Select>
           </div>

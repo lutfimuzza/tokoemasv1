@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, Loader2, Repeat } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +37,7 @@ function MovementForm({ mode, onDone, onCancel }: { mode: Mode; onDone: () => vo
   const [newWeight, setNewWeight] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const pickerParams = mode === "in" ? "status=READY" : "inStock=1";
   const isLebur = item?.status === "LEBUR";
@@ -50,6 +51,7 @@ function MovementForm({ mode, onDone, onCancel }: { mode: Mode; onDone: () => vo
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!item) return toast.error("Pilih barang terlebih dahulu");
     const n = Number(qty);
     if (!Number.isInteger(n) || n < 1) return toast.error("Jumlah minimal 1");
@@ -57,6 +59,7 @@ function MovementForm({ mode, onDone, onCancel }: { mode: Mode; onDone: () => vo
     if (mode === "status" && !toStatus) return toast.error("Pilih status tujuan");
     if (mode === "status" && newWeight && !(newW > 0)) return toast.error("Berat setelah poles harus > 0");
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await apiFetch(`/inventory/${mode}`, token, {
@@ -73,6 +76,7 @@ function MovementForm({ mode, onDone, onCancel }: { mode: Mode; onDone: () => vo
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }

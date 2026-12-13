@@ -4,12 +4,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useEffect, useMemo, useState } from "react";
-import { Building2, ChevronDown, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ShieldAlert, X } from "lucide-react";
+import { ArrowLeftRight, Building2, Check, ChevronDown, LogOut, Menu as MenuIcon, PanelLeftClose, PanelLeftOpen, ShieldAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { assetUrl, PUBLIC_API_URL, type MenuNode, type StoreInfo } from "@/lib/api";
-import { getSelectedBranchId, setSelectedBranchId } from "@/lib/client-api";
+import { clearSelectedBranchId, getSelectedBranchId, setSelectedBranchId } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { DynamicIcon } from "@/components/dynamic-icon";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -17,6 +18,7 @@ interface Props {
   store: StoreInfo;
   menus: MenuNode[];
   branches: { id: string; code: string; name: string }[];
+  userBranchId: string | null;
   branchName: string | null;
   user: { name?: string | null; email?: string | null };
   roleCode: string;
@@ -114,16 +116,27 @@ function NavTree({
   );
 }
 
-export function AppShell({ store, menus, branches, branchName, user, roleCode, permissions, accessToken, children }: Props) {
+export function AppShell({ store, menus, branches, userBranchId, branchName, user, roleCode, permissions, accessToken, children }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [branchId, setBranchId] = useState("ALL");
+  const [branchReady, setBranchReady] = useState(false);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [pendingBranchId, setPendingBranchId] = useState("");
+
+  const isMultiBranchUser = roleCode !== "SUPERADMIN" && userBranchId === null;
+  const activeBranch = branches.find((b) => b.id === branchId);
+  const needsInitialBranch = isMultiBranchUser && branchReady && !activeBranch;
 
   useEffect(() => {
-    setBranchId(getSelectedBranchId());
-  }, []);
+    const saved = getSelectedBranchId();
+    setBranchId(saved);
+    if (saved && saved !== "ALL") setPendingBranchId(saved);
+    else if (branches[0]) setPendingBranchId(branches[0].id);
+    setBranchReady(true);
+  }, [branches]);
 
   useEffect(() => setDrawer(false), [pathname]);
 
@@ -131,6 +144,18 @@ export function AppShell({ store, menus, branches, branchName, user, roleCode, p
     setBranchId(id);
     setSelectedBranchId(id);
     router.refresh();
+  }
+
+  function confirmBranchSelect(e: React.FormEvent) {
+    e.preventDefault();
+    const target = branches.find((b) => b.id === pendingBranchId);
+    if (!target) {
+      toast.error("Pilih cabang terlebih dahulu");
+      return;
+    }
+    onBranchChange(target.id);
+    setSwitchOpen(false);
+    toast.success(`Aktif di cabang ${target.name}`);
   }
 
   const allowed = useMemo(() => {
@@ -146,6 +171,7 @@ export function AppShell({ store, menus, branches, branchName, user, roleCode, p
     try {
       await fetch(`${PUBLIC_API_URL}/auth/logout`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
     } catch {}
+    if (roleCode !== "SUPERADMIN") clearSelectedBranchId();
     toast.success("Anda telah keluar");
     await signOut({ redirectTo: "/login" });
   }
@@ -231,6 +257,28 @@ export function AppShell({ store, menus, branches, branchName, user, roleCode, p
                   ))}
                 </select>
               </div>
+            ) : isMultiBranchUser ? (
+              <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-200">
+                  <Building2 className="size-3.5 shrink-0" />
+                  <span className="max-w-24 truncate sm:max-w-40">{activeBranch?.name ?? "Pilih Cabang"}</span>
+                </div>
+                {activeBranch && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 gap-1 rounded-full px-2.5 text-xs"
+                    onClick={() => {
+                      setPendingBranchId(activeBranch.id);
+                      setSwitchOpen(true);
+                    }}
+                  >
+                    <ArrowLeftRight className="size-3" />
+                    <span className="hidden sm:inline">Pindah Cabang</span>
+                  </Button>
+                )}
+              </div>
             ) : (
               <div className="flex items-center gap-1 rounded-full bg-primary/15 px-2 py-1 text-xs font-medium text-amber-800 dark:text-amber-200 sm:gap-1.5 sm:px-2.5">
                 <Building2 className="size-3.5 shrink-0" />
@@ -242,18 +290,81 @@ export function AppShell({ store, menus, branches, branchName, user, roleCode, p
           </div>
         </header>
 
-        <main key={roleCode === "SUPERADMIN" ? branchId : "fixed"} className="flex-1 px-3 py-4 pb-28 sm:px-4 md:p-6 md:pb-6">
-          {allowed ? (
-            children
-          ) : (
+        <main key={roleCode === "SUPERADMIN" || isMultiBranchUser ? branchId : "fixed"} className="flex-1 px-3 py-4 pb-28 sm:px-4 md:p-6 md:pb-6">
+          {!allowed ? (
             <div className="mx-auto mt-16 flex max-w-sm flex-col items-center gap-3 text-center">
               <ShieldAlert className="size-12 text-destructive" />
               <h1 className="text-xl font-semibold">Akses ditolak</h1>
               <p className="text-sm text-muted-foreground">Role Anda tidak memiliki hak akses ke halaman ini.</p>
             </div>
+          ) : isMultiBranchUser && !activeBranch ? (
+            <div className="mx-auto mt-16 flex max-w-sm flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+              <Building2 className="size-10 text-primary" />
+              <p>Pilih cabang kerja terlebih dahulu untuk melanjutkan.</p>
+            </div>
+          ) : (
+            children
           )}
         </main>
       </div>
+
+      {/* Modal wajib pilih cabang saat masuk & modal pindah cabang untuk user multi-cabang */}
+      <Dialog
+        open={needsInitialBranch || switchOpen}
+        onClose={() => {
+          if (!needsInitialBranch) setSwitchOpen(false);
+        }}
+        title={needsInitialBranch ? "Pilih Cabang Kerja" : "Pindah Cabang"}
+        description={
+          needsInitialBranch
+            ? "Pilih cabang tempat Anda bertugas sebelum melanjutkan."
+            : `Cabang aktif saat ini: ${activeBranch?.name ?? "-"}. Pilih cabang tujuan.`
+        }
+      >
+        <form onSubmit={confirmBranchSelect} className="space-y-4">
+          {branches.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Belum ada cabang aktif. Hubungi Superadmin.</p>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {branches.map((b) => {
+                const selected = pendingBranchId === b.id;
+                const isCurrent = activeBranch?.id === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setPendingBranchId(b.id)}
+                    className={cn(
+                      "flex items-center justify-between gap-2 rounded-xl border p-3 text-left text-sm transition",
+                      selected
+                        ? "border-primary bg-primary/10 ring-1 ring-primary"
+                        : "border-border hover:bg-muted/60"
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-semibold">{b.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {b.code}{isCurrent ? " · Aktif" : ""}
+                      </div>
+                    </div>
+                    {selected && <Check className="size-4 shrink-0 text-primary" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            {!needsInitialBranch && (
+              <Button type="button" variant="outline" onClick={() => setSwitchOpen(false)}>
+                Batal
+              </Button>
+            )}
+            <Button type="submit" disabled={!pendingBranchId || branches.length === 0}>
+              {needsInitialBranch ? "Masuk ke Cabang" : "Pindah ke Cabang Ini"}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       {/* Bottom nav mobile */}
       <nav className="pb-safe fixed inset-x-3 bottom-3 z-40 grid rounded-2xl glass-strong md:hidden" style={{ gridTemplateColumns: `repeat(${quick.length + 1}, 1fr)` }}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/client-api";
@@ -35,12 +35,14 @@ export function OtherMode() {
   const [customer, setCustomer] = useState<CustomerLite | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [done, setDone] = useState<{ invoiceNo: string; total: string; qty: number } | null>(null);
 
   const patch = (key: number, p: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
   const total = lines.reduce((s, l) => s + sub(l), 0);
 
   async function submit() {
+    if (busyRef.current) return;
     for (const [i, l] of lines.entries()) {
       const n = `Baris ${i + 1}`;
       if (!l.series.trim()) return toast.error(`${n}: seri wajib diisi`);
@@ -50,6 +52,7 @@ export function OtherMode() {
       if (!(Number(l.price) > 0)) return toast.error(`${n}: isi harga beli per gram`);
       if (sub(l) < 0) return toast.error(`${n}: potongan melebihi harga beli`);
     }
+    busyRef.current = true;
     setBusy(true);
     try {
       const res = await apiFetch("/pos/purchase-other", token, {
@@ -70,6 +73,7 @@ export function OtherMode() {
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

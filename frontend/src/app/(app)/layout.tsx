@@ -10,6 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   let menus: MenuNode[] = [];
   let branches: { id: string; code: string; name: string }[] = [];
   let permissions = session.permissions;
+  let userBranchId: string | null = session.branchId ?? null;
 
   // Jalankan paralel: /auth/me dan info toko tidak saling bergantung
   const storePromise = getStore();
@@ -24,6 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       menus = data.menus;
       branches = data.branches ?? [];
       permissions = data.user.permissions;
+      userBranchId = data.user.branchId ?? null;
     }
   } catch (e) {
     if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
@@ -36,6 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       store={store}
       menus={menus}
       branches={branches}
+      userBranchId={userBranchId}
       branchName={session.branchName}
       user={{ name: session.user.name, email: session.user.email }}
       roleCode={session.roleCode}
