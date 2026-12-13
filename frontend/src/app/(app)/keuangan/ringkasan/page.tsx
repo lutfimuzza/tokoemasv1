@@ -9,7 +9,9 @@ import { rupiah } from "@/lib/format";
 import { useToken } from "@/components/pos/shared";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 
 interface SummaryData {
   period: { from: string; to: string };
@@ -50,6 +52,16 @@ interface SummaryData {
   };
   assets: {
     stockAssetValue: number;
+    stockWeight: number;
+    stockByType: {
+      itemTypeId: string;
+      code: string;
+      name: string;
+      quantity: number;
+      itemCount: number;
+      weight: number;
+      value: number;
+    }[];
     totalWealth: number;
   };
 }
@@ -65,6 +77,8 @@ export default function RingkasanKeuanganPage() {
   const [to, setTo] = useState(() => jakartaYmd(0));
   const [data, setData] = useState<SummaryData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [assetDetailsOpen, setAssetDetailsOpen] = useState(false);
+  const [assetTypeFilter, setAssetTypeFilter] = useState("");
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -82,6 +96,13 @@ export default function RingkasanKeuanganPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const assetTypes = data?.assets.stockByType ?? [];
+  const visibleAssetTypes = assetTypeFilter
+    ? assetTypes.filter((type) => type.itemTypeId === assetTypeFilter)
+    : assetTypes;
+  const visibleAssetWeight = visibleAssetTypes.reduce((sum, type) => sum + type.weight, 0);
+  const visibleAssetValue = visibleAssetTypes.reduce((sum, type) => sum + type.value, 0);
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -152,7 +173,12 @@ export default function RingkasanKeuanganPage() {
                 <Gem className="size-4 text-amber-600" />
               </div>
               <p className="mt-1.5 text-2xl font-bold">{rupiah(data.assets.stockAssetValue)}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">Estimasi berat stok × harga jual kadar</p>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>{data.assets.stockWeight.toFixed(3)} gram · nilai estimasi</span>
+                <Button size="sm" variant="ghost" className="h-auto p-0 text-[11px] text-primary" onClick={() => setAssetDetailsOpen(true)}>
+                  Rincian aset
+                </Button>
+              </div>
             </Card>
 
             <Card className="p-4 ring-1 ring-amber-500/30">
@@ -281,6 +307,55 @@ export default function RingkasanKeuanganPage() {
               {data.periodSummary.netCashflow >= 0 ? "+ " : ""}{rupiah(data.periodSummary.netCashflow)}
             </span>
           </Card>
+
+          <Dialog open={assetDetailsOpen} onClose={() => setAssetDetailsOpen(false)} title="Rincian Aset Stok Emas" size="lg">
+            <div className="space-y-4">
+              <div>
+                <Label className="text-xs">Filter jenis barang</Label>
+                <Select value={assetTypeFilter} onChange={(event) => setAssetTypeFilter(event.target.value)}>
+                  <option value="">Semua jenis barang</option>
+                  {assetTypes.map((type) => (
+                    <option key={type.itemTypeId} value={type.itemTypeId}>{type.name}</option>
+                  ))}
+                </Select>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Card className="p-3">
+                  <p className="text-xs text-muted-foreground">Total Berat</p>
+                  <p className="mt-1 font-bold">{visibleAssetWeight.toFixed(3)} gram</p>
+                </Card>
+                <Card className="p-3">
+                  <p className="text-xs text-muted-foreground">Estimasi Nilai</p>
+                  <p className="mt-1 font-bold">{rupiah(visibleAssetValue)}</p>
+                </Card>
+              </div>
+              <div className="overflow-x-auto rounded-xl border">
+                <table className="w-full min-w-[560px] text-sm">
+                  <thead>
+                    <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
+                      <th className="p-3">Jenis Barang</th>
+                      <th className="p-3 text-right">Jumlah Stok</th>
+                      <th className="p-3 text-right">Berat</th>
+                      <th className="p-3 text-right">Estimasi Nilai</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleAssetTypes.length ? visibleAssetTypes.map((type) => (
+                      <tr key={type.itemTypeId} className="border-b last:border-0">
+                        <td className="p-3 font-medium">{type.name}</td>
+                        <td className="p-3 text-right">{type.quantity} pcs ({type.itemCount} kode)</td>
+                        <td className="p-3 text-right">{type.weight.toFixed(3)} gram</td>
+                        <td className="p-3 text-right font-semibold">{rupiah(type.value)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={4} className="p-6 text-center text-muted-foreground">Tidak ada stok untuk jenis ini.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-muted-foreground">Nilai dihitung dari berat stok × harga jual kadar saat ini.</p>
+            </div>
+          </Dialog>
         </>
       )}
     </div>

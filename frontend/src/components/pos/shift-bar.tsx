@@ -32,7 +32,13 @@ interface CurrentShiftData {
   };
 }
 
-export function ShiftBar({ onChanged }: { onChanged?: () => void }) {
+export function ShiftBar({
+  onChanged,
+  onShiftStatusChange,
+}: {
+  onChanged?: () => void;
+  onShiftStatusChange?: (isOpen: boolean) => void;
+}) {
   const token = useToken();
   const [data, setData] = useState<CurrentShiftData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,17 +52,24 @@ export function ShiftBar({ onChanged }: { onChanged?: () => void }) {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      onShiftStatusChange?.(false);
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiFetch("/finance/shifts/current", token);
-      setData(res.data ?? null);
-    } catch {
+      const currentShift = res.data ?? null;
+      setData(currentShift);
+      onShiftStatusChange?.(!!currentShift);
+    } catch (error) {
       setData(null);
+      onShiftStatusChange?.(false);
+      toast.error(`Gagal memuat status kasir: ${(error as Error).message}`);
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, onShiftStatusChange]);
 
   useEffect(() => {
     load();

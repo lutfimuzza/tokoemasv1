@@ -116,7 +116,6 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
   async function submitCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!form.name.trim()) return toast.error("Nama wajib diisi");
-    if (!form.phone.trim()) return toast.error("No. telepon wajib diisi");
     if (!form.customerTypeId) return toast.error("Pilih jenis pelanggan");
     setSaving(true);
     try {
@@ -220,8 +219,8 @@ export function CustomerPicker({ value, onChange }: { value: CustomerLite | null
             <Input value={form.name} onChange={(e) => setForm((s) => ({ ...s, name: e.target.value }))} placeholder="Nama konsumen..." autoFocus />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="No. Telepon / WA">
-              <Input type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm((s) => ({ ...s, phone: e.target.value }))} placeholder="08..." />
+            <Field label="No. Telepon / WA (opsional)">
+              <Input type="tel" inputMode="tel" value={form.phone} onChange={(e) => setForm((s) => ({ ...s, phone: e.target.value }))} placeholder="Boleh dikosongkan" />
             </Field>
             <Field label="Jenis Pelanggan">
               <Select value={form.customerTypeId} onChange={(e) => setForm((s) => ({ ...s, customerTypeId: e.target.value }))}>

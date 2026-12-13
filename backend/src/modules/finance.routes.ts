@@ -57,33 +57,46 @@ financeRouter.get(
     const { fromYmd, toYmd, fromDate, toDate } = parsePeriod(req.query);
     const bWhere = branchId ? { branchId } : {};
 
-    const [banks, salesAll, servicesAll, purchasesAll, entriesAll, activeItems] = await Promise.all([
+    const [banks, salesAll, servicesAll, purchasesAll, entriesAll, cashShifts, activeItems] = await Promise.all([
       prisma.bank.findMany({ orderBy: { code: "asc" } }),
       prisma.sale.findMany({
         where: { ...bWhere, date: { lte: toDate } },
-        select: { date: true, total: true, bankId: true, paymentMethod: { select: { type: true } } },
+        select: { branchId: true, date: true, total: true, bankId: true, paymentMethod: { select: { type: true } } },
       }),
       prisma.serviceOrder.findMany({
         where: { ...bWhere, status: { not: "BATAL" }, createdAt: { lte: toDate } },
-        select: { createdAt: true, fee: true, bankId: true, paymentMethod: { select: { type: true } } },
+        select: { branchId: true, createdAt: true, fee: true, bankId: true, paymentMethod: { select: { type: true } } },
       }),
       prisma.purchase.findMany({
         where: { ...bWhere, date: { lte: toDate } },
-        select: { date: true, totalPrice: true, purchaseType: { select: { mode: true } } },
+        select: { branchId: true, date: true, totalPrice: true, purchaseType: { select: { mode: true } } },
       }),
       prisma.financeEntry.findMany({
         where: { ...bWhere, date: { lte: toDate } },
-        select: { date: true, type: true, amount: true, bankId: true, paymentMethod: { select: { type: true } } },
+        select: { branchId: true, date: true, type: true, amount: true, bankId: true, paymentMethod: { select: { type: true } } },
+      }),
+      prisma.cashShift.findMany({
+        where: { ...bWhere, openedAt: { lte: toDate } },
+        orderBy: { openedAt: "asc" },
+        select: { branchId: true, openedAt: true, openingCash: true },
       }),
       prisma.item.findMany({
         where: { ...bWhere, stock: { gt: 0 } },
-        select: { totalWeight: true, purity: { select: { sellPrice: true } } },
+        select: {
+          stock: true,
+          totalWeight: true,
+          itemType: { select: { id: true, code: true, name: true } },
+          purity: { select: { sellPrice: true } },
+        },
       }),
     ]);
 
     // Saldo kumulatif per akun (Kas Tunai + per Bank)
     let cashIn = 0;
     let cashOut = 0;
+    const cashLedgerEvents: { branchId: string | null; date: Date; delta: number; openingCash?: number }[] = [];
+    let stockWeightTotal = 0;
+    let stockValueTotal = 0;
     const bankStats = new Map<string, { inAmount: number; outAmount: number }>(
       banks.map((b) => [b.id, { inAmount: 0, outAmount: 0 }])
     );
@@ -112,6 +125,7 @@ financeRouter.get(
         else otherBankIn += amt;
       } else {
         cashIn += amt;
+        cashLedgerEvents.push({ branchId: s.branchId, date: s.date, delta: amt });
       }
       if (s.date >= fromDate) {
         salesTotal += amt;
@@ -128,6 +142,7 @@ financeRouter.get(
         else otherBankIn += amt;
       } else {
         cashIn += amt;
+        cashLedgerEvents.push({ branchId: sv.branchId, date: sv.createdAt, delta: amt });
       }
       if (sv.createdAt >= fromDate) {
         servicesTotal += amt;
@@ -139,6 +154,7 @@ financeRouter.get(
     for (const p of purchasesAll) {
       const amt = Number(p.totalPrice);
       cashOut += amt; // Pembelian POS dicatat sebagai pengeluaran kas tunai
+      cashLedgerEvents.push({ branchId: p.branchId, date: p.date, delta: -amt });
       if (p.date >= fromDate) {
         const mode = p.purchaseType.mode;
         if (mode === "BUYBACK") buybackTotal += amt;
@@ -156,6 +172,7 @@ financeRouter.get(
           else otherBankIn += amt;
         } else {
           cashIn += amt;
+          cashLedgerEvents.push({ branchId: e.branchId, date: e.date, delta: amt });
         }
         if (e.date >= fromDate) manualInTotal += amt;
       } else {
@@ -164,6 +181,7 @@ financeRouter.get(
           else otherBankOut += amt;
         } else {
           cashOut += amt;
+          cashLedgerEvents.push({ branchId: e.branchId, date: e.date, delta: -amt });
         }
         if (e.date >= fromDate) {
           if (e.type === "PENARIKAN") withdrawalTotal += amt;
@@ -186,13 +204,73 @@ financeRouter.get(
       };
     });
 
-    const cashBalance = Math.round(cashIn - cashOut);
+    cashLedgerEvents.push(
+      ...cashShifts.map((shift) => ({
+        branchId: shift.branchId,
+        date: shift.openedAt,
+        delta: 0,
+        openingCash: Number(shift.openingCash),
+      }))
+    );
+    cashLedgerEvents.sort((a, b) =>
+      a.date.getTime() - b.date.getTime() ||
+      Number(b.openingCash !== undefined) - Number(a.openingCash !== undefined)
+    );
+    const firstShiftByBranch = new Map<string, (typeof cashShifts)[number]>();
+    for (const shift of cashShifts) {
+      const key = shift.branchId ?? "__unassigned";
+      if (!firstShiftByBranch.has(key)) firstShiftByBranch.set(key, shift);
+    }
+    const cashByBranch = new Map<string, number>();
+    for (const event of cashLedgerEvents) {
+      const key = event.branchId ?? "__unassigned";
+      const firstShift = firstShiftByBranch.get(key);
+      if (firstShift && event.date < firstShift.openedAt) continue;
+      if (event.openingCash !== undefined) cashByBranch.set(key, event.openingCash);
+      else cashByBranch.set(key, (cashByBranch.get(key) ?? 0) + event.delta);
+    }
+    const cashBalance = Math.round([...cashByBranch.values()].reduce((sum, amount) => sum + amount, 0));
     const totalBankBalance =
       bankAccounts.reduce((s, b) => s + b.balance, 0) + Math.round(otherBankIn - otherBankOut);
     const totalLiquid = cashBalance + totalBankBalance;
-    const stockAssetValue = Math.round(
-      activeItems.reduce((s, it) => s + Number(it.totalWeight) * Number(it.purity.sellPrice), 0)
-    );
+    const stockByTypeMap = new Map<string, {
+      itemTypeId: string;
+      code: string;
+      name: string;
+      quantity: number;
+      itemCount: number;
+      weight: number;
+      value: number;
+    }>();
+    for (const item of activeItems) {
+      const weight = Number(item.totalWeight);
+      const value = weight * Number(item.purity.sellPrice);
+      stockWeightTotal += weight;
+      stockValueTotal += value;
+      const type = stockByTypeMap.get(item.itemType.id) ?? {
+        itemTypeId: item.itemType.id,
+        code: item.itemType.code,
+        name: item.itemType.name,
+        quantity: 0,
+        itemCount: 0,
+        weight: 0,
+        value: 0,
+      };
+      type.quantity += item.stock;
+      type.itemCount += 1;
+      type.weight += weight;
+      type.value += value;
+      stockByTypeMap.set(item.itemType.id, type);
+    }
+    const stockByType = [...stockByTypeMap.values()]
+      .map((type) => ({
+        ...type,
+        weight: Number(type.weight.toFixed(3)),
+        value: Math.round(type.value),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, "id"));
+    const stockWeight = Number(stockWeightTotal.toFixed(3));
+    const stockAssetValue = Math.round(stockValueTotal);
 
     const totalIncome = Math.round(salesTotal + servicesTotal + manualInTotal);
     const totalExpense = Math.round(buybackTotal + supplierTotal + barangLuarTotal + manualOutTotal + withdrawalTotal);
@@ -229,10 +307,332 @@ financeRouter.get(
         },
         assets: {
           stockAssetValue,
+          stockWeight,
+          stockByType,
           totalWealth: totalLiquid + stockAssetValue,
         },
       },
     });
+  })
+);
+
+/* ============================== HISTORI KEUANGAN HARIAN ============================== */
+financeRouter.get(
+  "/daily-history",
+  requirePermission("/keuangan/histori", "/keuangan/ringkasan"),
+  asyncHandler(async (req, res) => {
+    const branchId = getReadBranchId(req);
+    const { fromYmd, toYmd, toDate } = parsePeriod(req.query);
+    const bWhere = branchId ? { branchId } : {};
+
+    const [shifts, sales, services, purchases, entries] = await Promise.all([
+      prisma.cashShift.findMany({
+        where: { ...bWhere, openedAt: { lte: toDate } },
+        orderBy: { openedAt: "asc" },
+        select: { id: true, branchId: true, openedAt: true, openingCash: true, openNote: true, openedBy: { select: { name: true } } },
+      }),
+      prisma.sale.findMany({
+        where: { ...bWhere, date: { lte: toDate } },
+        include: {
+          customer: { select: { name: true } },
+          paymentMethod: { select: { name: true, type: true } },
+          bank: { select: { name: true, accountNumber: true } },
+          user: { select: { name: true } },
+        },
+      }),
+      prisma.serviceOrder.findMany({
+        where: { ...bWhere, status: { not: "BATAL" }, createdAt: { lte: toDate } },
+        include: {
+          serviceType: { select: { name: true } },
+          customer: { select: { name: true } },
+          paymentMethod: { select: { name: true, type: true } },
+          bank: { select: { name: true, accountNumber: true } },
+          user: { select: { name: true } },
+        },
+      }),
+      prisma.purchase.findMany({
+        where: { ...bWhere, date: { lte: toDate } },
+        include: {
+          purchaseType: { select: { name: true } },
+          supplier: { select: { name: true } },
+          customer: { select: { name: true } },
+          user: { select: { name: true } },
+        },
+      }),
+      prisma.financeEntry.findMany({
+        where: { ...bWhere, date: { lte: toDate } },
+        include: {
+          paymentMethod: { select: { name: true, type: true } },
+          bank: { select: { name: true, accountNumber: true } },
+          user: { select: { name: true } },
+        },
+      }),
+    ]);
+
+    const firstShiftByBranch = new Map<string, (typeof shifts)[number]>();
+    for (const shift of shifts) {
+      const key = shift.branchId ?? "__unassigned";
+      if (!firstShiftByBranch.has(key)) firstShiftByBranch.set(key, shift);
+    }
+
+    type HistoryDetail = {
+      id: string;
+      time: string;
+      reference: string;
+      source: "SALE" | "PURCHASE" | "SERVICE" | "MANUAL" | "SHIFT";
+      category: string;
+      direction: "MASUK" | "KELUAR";
+      amount: number;
+      paymentMethod: string;
+      bank: string | null;
+      partner: string | null;
+      operator: string;
+      note: string | null;
+    };
+    type HistoryEvent = {
+      branchId: string | null;
+      date: Date;
+      cashDelta: number;
+      detail: HistoryDetail;
+      category:
+        | "SALE"
+        | "PURCHASE"
+        | "SERVICE"
+        | "CASH_IN"
+        | "CASH_OUT"
+        | "WITHDRAWAL"
+        | "OPENING_CASH"
+        | "BANK_IN"
+        | "BANK_OUT";
+      amount: number;
+    };
+    type DayBucket = {
+      sales: number;
+      purchases: number;
+      services: number;
+      openingModal: number;
+      cashIn: number;
+      cashOut: number;
+      cashWithdrawal: number;
+      bankIn: number;
+      bankOut: number;
+      details: HistoryDetail[];
+    };
+
+    const events: HistoryEvent[] = [];
+    for (const shift of shifts) {
+      const amount = Math.round(Number(shift.openingCash));
+      events.push({
+        branchId: shift.branchId,
+        date: shift.openedAt,
+        cashDelta: 0,
+        category: "OPENING_CASH",
+        amount,
+        detail: {
+          id: `shift_${shift.id}`,
+          time: shift.openedAt.toISOString(),
+          reference: "MODAL-AWAL",
+          source: "SHIFT",
+          category: "Modal Awal Kasir",
+          direction: "MASUK",
+          amount,
+          paymentMethod: "Tunai",
+          bank: null,
+          partner: null,
+          operator: shift.openedBy.name,
+          note: shift.openNote,
+        },
+      });
+    }
+
+    for (const sale of sales) {
+      const amount = Math.round(Number(sale.total));
+      const isBank = sale.paymentMethod.type === "BANK";
+      events.push({
+        branchId: sale.branchId,
+        date: sale.date,
+        cashDelta: isBank ? 0 : amount,
+        category: isBank ? "BANK_IN" : "SALE",
+        amount,
+        detail: {
+          id: `sale_${sale.id}`,
+          time: sale.date.toISOString(),
+          reference: sale.invoiceNo,
+          source: "SALE",
+          category: "Penjualan",
+          direction: "MASUK",
+          amount,
+          paymentMethod: sale.paymentMethod.name,
+          bank: sale.bank ? `${sale.bank.name} (${sale.bank.accountNumber})` : null,
+          partner: sale.customer?.name ?? "Umum",
+          operator: sale.user.name,
+          note: sale.note,
+        },
+      });
+    }
+
+    for (const service of services) {
+      const amount = Math.round(Number(service.fee));
+      const isBank = service.paymentMethod.type === "BANK";
+      events.push({
+        branchId: service.branchId,
+        date: service.createdAt,
+        cashDelta: isBank ? 0 : amount,
+        category: isBank ? "BANK_IN" : "SERVICE",
+        amount,
+        detail: {
+          id: `service_${service.id}`,
+          time: service.createdAt.toISOString(),
+          reference: service.serviceNo,
+          source: "SERVICE",
+          category: `Layanan (${service.serviceType.name})`,
+          direction: "MASUK",
+          amount,
+          paymentMethod: service.paymentMethod.name,
+          bank: service.bank ? `${service.bank.name} (${service.bank.accountNumber})` : null,
+          partner: service.customer?.name ?? "Umum",
+          operator: service.user.name,
+          note: service.note,
+        },
+      });
+    }
+
+    for (const purchase of purchases) {
+      const amount = Math.round(Number(purchase.totalPrice));
+      events.push({
+        branchId: purchase.branchId,
+        date: purchase.date,
+        cashDelta: -amount,
+        category: "PURCHASE",
+        amount,
+        detail: {
+          id: `purchase_${purchase.id}`,
+          time: purchase.date.toISOString(),
+          reference: purchase.invoiceNo,
+          source: "PURCHASE",
+          category: purchase.purchaseType.name,
+          direction: "KELUAR",
+          amount,
+          paymentMethod: "Tunai",
+          bank: null,
+          partner: purchase.supplier?.name ?? purchase.customer?.name ?? "Umum",
+          operator: purchase.user.name,
+          note: purchase.note,
+        },
+      });
+    }
+
+    for (const entry of entries) {
+      const amount = Math.round(Number(entry.amount));
+      const isBank = entry.paymentMethod.type === "BANK";
+      const isIn = entry.type === "MASUK";
+      const isWithdrawal = entry.type === "PENARIKAN";
+      const category: HistoryEvent["category"] = isBank
+        ? isIn ? "BANK_IN" : "BANK_OUT"
+        : isIn ? "CASH_IN" : isWithdrawal ? "WITHDRAWAL" : "CASH_OUT";
+      events.push({
+        branchId: entry.branchId,
+        date: entry.date,
+        cashDelta: isBank ? 0 : isIn ? amount : -amount,
+        category,
+        amount,
+        detail: {
+          id: `entry_${entry.id}`,
+          time: entry.date.toISOString(),
+          reference: entry.entryNo,
+          source: "MANUAL",
+          category: entry.category,
+          direction: isIn ? "MASUK" : "KELUAR",
+          amount,
+          paymentMethod: entry.paymentMethod.name,
+          bank: entry.bank ? `${entry.bank.name} (${entry.bank.accountNumber})` : null,
+          partner: null,
+          operator: entry.user.name,
+          note: entry.note,
+        },
+      });
+    }
+
+    const byDay = new Map<string, DayBucket>();
+    const ensureDay = (date: string) => {
+      let day = byDay.get(date);
+      if (!day) {
+        day = { sales: 0, purchases: 0, services: 0, openingModal: 0, cashIn: 0, cashOut: 0, cashWithdrawal: 0, bankIn: 0, bankOut: 0, details: [] };
+        byDay.set(date, day);
+      }
+      return day;
+    };
+
+    events.sort((a, b) =>
+      a.date.getTime() - b.date.getTime() ||
+      Number(b.category === "OPENING_CASH") - Number(a.category === "OPENING_CASH")
+    );
+
+    const cashByBranch = new Map<string, number>();
+    let eventIndex = 0;
+    const applyCashEvent = (event: HistoryEvent) => {
+      const firstShift = firstShiftByBranch.get(event.branchId ?? "__unassigned");
+      if (firstShift && event.date < firstShift.openedAt) return false;
+      const branchKey = event.branchId ?? "__unassigned";
+      if (event.category === "OPENING_CASH") cashByBranch.set(branchKey, event.amount);
+      else cashByBranch.set(branchKey, (cashByBranch.get(branchKey) ?? 0) + event.cashDelta);
+      return true;
+    };
+
+    while (eventIndex < events.length && toJakartaYmd(events[eventIndex].date) < fromYmd) {
+      applyCashEvent(events[eventIndex]);
+      eventIndex += 1;
+    }
+
+    const rows = [];
+    for (let cursor = parseStart(fromYmd); ; cursor = new Date(cursor.getTime() + 86400000)) {
+      const date = toJakartaYmd(cursor);
+      const day = ensureDay(date);
+      const openingCash = Math.round([...cashByBranch.values()].reduce((sum, amount) => sum + amount, 0));
+      const openedBranches = new Set<string>();
+      while (eventIndex < events.length && toJakartaYmd(events[eventIndex].date) <= date) {
+        const event = events[eventIndex];
+        eventIndex += 1;
+        if (!applyCashEvent(event)) continue;
+
+        day.details.push(event.detail);
+        const branchKey = event.branchId ?? "__unassigned";
+        if (event.category === "OPENING_CASH") {
+          if (!openedBranches.has(branchKey)) {
+            day.openingModal += event.amount;
+            openedBranches.add(branchKey);
+          }
+        } else if (event.category === "SALE") day.sales += event.amount;
+        else if (event.category === "PURCHASE") day.purchases += event.amount;
+        else if (event.category === "SERVICE") day.services += event.amount;
+        else if (event.category === "CASH_IN") day.cashIn += event.amount;
+        else if (event.category === "CASH_OUT") day.cashOut += event.amount;
+        else if (event.category === "WITHDRAWAL") day.cashWithdrawal += event.amount;
+        else if (event.category === "BANK_IN") day.bankIn += event.amount;
+        else if (event.category === "BANK_OUT") day.bankOut += event.amount;
+      }
+      const closingCash = Math.round([...cashByBranch.values()].reduce((sum, amount) => sum + amount, 0));
+      day.details.sort((a, b) => b.time.localeCompare(a.time));
+      rows.push({
+        date,
+        openingCash,
+        sales: day.sales,
+        purchases: day.purchases,
+        services: day.services,
+        openingModal: day.openingModal,
+        cashIn: day.cashIn,
+        cashOut: day.cashOut,
+        cashWithdrawal: day.cashWithdrawal,
+        bankIn: day.bankIn,
+        bankOut: day.bankOut,
+        closingCash,
+        detailCount: day.details.length,
+        details: day.details,
+      });
+      if (date >= toYmd) break;
+    }
+
+    res.json({ success: true, data: rows.reverse() });
   })
 );
 
@@ -625,9 +1025,9 @@ financeRouter.get(
   "/shifts/current",
   requirePermission("/pos", "/keuangan/kasir"),
   asyncHandler(async (req, res) => {
-    const branchId = getReadBranchId(req);
+    const branchId = await getWriteBranchId(req);
     const shift = await prisma.cashShift.findFirst({
-      where: { status: "OPEN", ...(branchId ? { branchId } : {}) },
+      where: { status: "OPEN", branchId },
       include: {
         branch: { select: { name: true } },
         openedBy: { select: { name: true } },

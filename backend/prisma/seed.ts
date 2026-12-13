@@ -52,6 +52,7 @@ const MENUS: M[] = [
     children: [
       { name: "Ringkasan Keuangan", icon: "Wallet", path: "/keuangan/ringkasan" },
       { name: "Arus Kas", icon: "ArrowLeftRight", path: "/keuangan/arus-kas" },
+      { name: "Histori Keuangan", icon: "History", path: "/keuangan/histori" },
       { name: "Buka / Tutup Kasir", icon: "Receipt", path: "/keuangan/kasir" },
     ],
   },

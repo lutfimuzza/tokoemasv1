@@ -18,8 +18,18 @@ function resolveBackendDir() {
 }
 
 async function ensureDatabaseReady() {
-  if (process.env.AUTO_DB_PUSH === "false") return;
-  if (process.env.NODE_ENV !== "production" && process.env.AUTO_DB_PUSH !== "true") return;
+  const shouldAutoPush = process.env.AUTO_DB_PUSH !== "false" &&
+    (process.env.NODE_ENV === "production" || process.env.AUTO_DB_PUSH === "true");
+
+  if (!shouldAutoPush) {
+    try {
+      await ensureNewMenus();
+      console.log("Sinkronisasi menu otomatis selesai.");
+    } catch (err: any) {
+      console.error("Gagal seed/sinkronisasi menu otomatis:", err?.stderr || err?.stdout || err);
+    }
+    return;
+  }
 
   const backendDir = resolveBackendDir();
   const prismaBin = path.join(backendDir, "node_modules/prisma/build/index.js");
@@ -87,6 +97,19 @@ async function ensureNewMenus() {
   await ensureTop("Layanan", "Wrench", "/layanan", 35);
   await ensureChild("Keuangan", "Landmark", 58, "Ringkasan Keuangan", "Wallet", "/keuangan/ringkasan", 10);
   await ensureChild("Keuangan", "Landmark", 58, "Arus Kas", "ArrowLeftRight", "/keuangan/arus-kas", 20);
+  await ensureChild("Keuangan", "Landmark", 58, "Histori Keuangan", "History", "/keuangan/histori", 25);
+  const historyMenu = await prisma.menu.findFirst({ where: { path: "/keuangan/histori" }, select: { id: true } });
+  if (historyMenu) {
+    const financeRoleMenus = await prisma.roleMenu.findMany({
+      where: { menu: { path: { in: ["/keuangan/ringkasan", "/keuangan/arus-kas"] } } },
+      select: { roleId: true },
+    });
+    const financeRoleIds = [...new Set(financeRoleMenus.map(({ roleId }) => roleId))];
+    await prisma.roleMenu.createMany({
+      data: financeRoleIds.map((roleId) => ({ roleId, menuId: historyMenu.id })),
+      skipDuplicates: true,
+    });
+  }
   await ensureChild("Keuangan", "Landmark", 58, "Buka / Tutup Kasir", "Receipt", "/keuangan/kasir", 30);
   await ensureChild("Inventori", "Gem", 40, "Kelola Cucian", "Sparkles", "/inventori/cucian", 25);
   await ensureChild("Inventori", "Gem", 40, "Data Lebur", "Flame", "/inventori/lebur", 28);

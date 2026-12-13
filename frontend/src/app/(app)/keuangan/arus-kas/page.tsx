@@ -34,6 +34,20 @@ interface LedgerRow {
   isManual: boolean;
 }
 
+interface AccountBalances {
+  cashBalance: number;
+  totalBankBalance: number;
+  otherBankBalance: number;
+  totalLiquid: number;
+  banks: {
+    id: string;
+    code: string;
+    name: string;
+    accountNumber: string;
+    balance: number;
+  }[];
+}
+
 const CATEGORIES_IN = [
   "Modal / Setoran Pemilik",
   "Tarik / Setor Bank",
@@ -75,6 +89,7 @@ export default function ArusKasPage() {
 
   const [rows, setRows] = useState<LedgerRow[]>([]);
   const [summary, setSummary] = useState({ count: 0, totalIn: 0, totalOut: 0, net: 0 });
+  const [accountBalances, setAccountBalances] = useState<AccountBalances | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Modal tambah / edit kas manual
@@ -116,6 +131,21 @@ export default function ArusKasPage() {
     const t = setTimeout(load, 250);
     return () => clearTimeout(t);
   }, [load]);
+
+  const loadAccountBalances = useCallback(async () => {
+    if (!token) return;
+    try {
+      const params = new URLSearchParams({ from: to, to });
+      const res = await apiFetch(`/finance/summary?${params}`, token);
+      setAccountBalances(res.data.accounts);
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  }, [token, to]);
+
+  useEffect(() => {
+    loadAccountBalances();
+  }, [loadAccountBalances]);
 
   function openCreate(defaultType: "MASUK" | "KELUAR" | "PENARIKAN" = "KELUAR") {
     setEditing(null);
@@ -182,6 +212,7 @@ export default function ArusKasPage() {
       toast.success(editing ? "Catatan kas diperbarui" : "Catatan kas disimpan");
       setOpen(false);
       load();
+      loadAccountBalances();
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -195,6 +226,7 @@ export default function ArusKasPage() {
       await apiFetch(`/finance/entries/${r.id}`, token, { method: "DELETE" });
       toast.success("Catatan kas dihapus");
       load();
+      loadAccountBalances();
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -221,6 +253,41 @@ export default function ArusKasPage() {
           </Button>
         </div>
       </div>
+
+      {accountBalances && (
+        <div>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">Saldo Akun per {to}</h2>
+            <span className="text-xs text-muted-foreground">Diperbarui dari mutasi sampai tanggal akhir filter</span>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="p-4">
+              <p className="text-xs text-muted-foreground">Saldo Tunai</p>
+              <p className="mt-1 text-xl font-bold">{rupiah(accountBalances.cashBalance)}</p>
+            </Card>
+            {accountBalances.banks.map((bank) => (
+              <Card key={bank.id} className="p-4">
+                <p className="text-xs text-muted-foreground">{bank.name} · {bank.accountNumber}</p>
+                <p className="mt-1 text-xl font-bold">{rupiah(bank.balance)}</p>
+              </Card>
+            ))}
+            {accountBalances.otherBankBalance !== 0 && (
+              <Card className="p-4">
+                <p className="text-xs text-muted-foreground">Bank tanpa rekening terpilih</p>
+                <p className="mt-1 text-xl font-bold">{rupiah(accountBalances.otherBankBalance)}</p>
+              </Card>
+            )}
+            <Card className="p-4">
+              <p className="text-xs text-muted-foreground">Total Saldo Bank</p>
+              <p className="mt-1 text-xl font-bold">{rupiah(accountBalances.totalBankBalance)}</p>
+            </Card>
+            <Card className="p-4 ring-1 ring-amber-500/30 lg:col-start-4">
+              <p className="text-xs text-muted-foreground">Total Kas &amp; Bank</p>
+              <p className="gold-text mt-1 text-xl font-bold">{rupiah(accountBalances.totalLiquid)}</p>
+            </Card>
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4">

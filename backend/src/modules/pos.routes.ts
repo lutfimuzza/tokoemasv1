@@ -14,6 +14,16 @@ import { optStr } from "./crud";
 export const posRouter = Router();
 posRouter.use(requirePermission("/pos"));
 
+const requireOpenCashShift = asyncHandler(async (req, _res, next) => {
+  const branchId = await getWriteBranchId(req);
+  const shift = await prisma.cashShift.findFirst({
+    where: { branchId, status: "OPEN" },
+    select: { id: true },
+  });
+  if (!shift) throw new HttpError(409, "Kasir belum dibuka. Buka kasir terlebih dahulu sebelum transaksi POS.");
+  next();
+});
+
 const money = (n: Prisma.Decimal) => n.toDecimalPlaces(2);
 const num = (min = 0) => z.coerce.number().min(min);
 const TARGET = z.enum(["CUCI_POLES", "LEBUR"]);
@@ -60,6 +70,7 @@ const saleBody = z.object({
       z.object({
         itemId: z.string().min(1),
         qty: z.coerce.number().int().min(1),
+        pricePerGram: z.coerce.number().positive("Harga per gram harus lebih dari 0").optional(),
         labor: num().default(0),
         discount: num().default(0),
         image: optStr(255),
@@ -70,6 +81,7 @@ const saleBody = z.object({
 
 posRouter.post(
   "/sale",
+  requireOpenCashShift,
   validate({ body: saleBody }),
   asyncHandler(async (req, res) => {
     const b = req.body as z.infer<typeof saleBody>;
@@ -96,7 +108,7 @@ posRouter.post(
           if (item.status !== "READY") throw new HttpError(409, `${item.code} bukan stok etalase (READY)`);
           await adjustStock(tx, item.id, -l.qty); // atomik; gagal bila stok kurang
 
-          const price = item.purity.sellPrice; // Harga Jual per gram dari Master Kadar
+          const price = l.pricePerGram === undefined ? item.purity.sellPrice : D(l.pricePerGram);
           const lineSub = money(D(price).mul(item.weight).mul(l.qty).add(l.labor));
           const lineTotal = lineSub.sub(l.discount);
           if (lineTotal.lt(0)) throw new HttpError(422, `Diskon ${item.code} melebihi subtotal`);
@@ -197,6 +209,7 @@ const buybackBody = z.object({
 
 posRouter.post(
   "/buyback",
+  requireOpenCashShift,
   validate({ body: buybackBody }),
   asyncHandler(async (req, res) => {
     const b = req.body as z.infer<typeof buybackBody>;
@@ -312,6 +325,7 @@ const buybackManualBody = z.object({
 
 posRouter.post(
   "/buyback-manual",
+  requireOpenCashShift,
   validate({ body: buybackManualBody }),
   asyncHandler(async (req, res) => {
     const b = req.body as z.infer<typeof buybackManualBody>;
@@ -426,6 +440,7 @@ const otherBody = z.object({
 
 posRouter.post(
   "/purchase-other",
+  requireOpenCashShift,
   validate({ body: otherBody }),
   asyncHandler(async (req, res) => {
     const b = req.body as z.infer<typeof otherBody>;
@@ -512,6 +527,7 @@ const supplierBody = z.object({
 
 posRouter.post(
   "/purchase-supplier",
+  requireOpenCashShift,
   validate({ body: supplierBody }),
   asyncHandler(async (req, res) => {
     const b = req.body as z.infer<typeof supplierBody>;
