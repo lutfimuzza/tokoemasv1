@@ -54,6 +54,17 @@ interface DailyRow {
   details: DailyDetail[];
 }
 
+interface HistoryBaseline {
+  startedAt: string;
+  openingWeight: number | string;
+  openingValue: number | string;
+}
+
+interface CreatedHistoryBaseline extends HistoryBaseline {
+  id: string;
+  branchId: string;
+}
+
 function localYmd(daysAgo = 0) {
   const d = new Date(Date.now() - daysAgo * 86400000);
   const offset = new Date(d.getTime() + 7 * 60 * 60 * 1000);
@@ -75,6 +86,9 @@ export default function HistoriBarangPage() {
   const [to, setTo] = useState(() => localYmd(0));
   const [rows, setRows] = useState<DailyRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [baselineReady, setBaselineReady] = useState(false);
+  const [baseline, setBaseline] = useState<HistoryBaseline | null>(null);
+  const [startingHistory, setStartingHistory] = useState(false);
   const [selected, setSelected] = useState<DailyRow | null>(null);
   const [detailTab, setDetailTab] = useState<string>("ALL");
 
@@ -82,15 +96,36 @@ export default function HistoriBarangPage() {
     if (!token) return;
     setLoading(true);
     try {
-      const res = await apiFetch(
+      const res = await apiFetch<{
+        data: DailyRow[];
+        baselineReady: boolean;
+        baseline: HistoryBaseline | null;
+      }>(
         `/inventory/daily-history?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
         token
       );
       setRows(res.data);
+      setBaselineReady(res.baselineReady);
+      setBaseline(res.baseline);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function startHistory() {
+    if (!token || startingHistory) return;
+    if (!window.confirm("Mulai histori dari stok yang tercatat saat ini? Pastikan jumlah stok sudah sesuai hasil opname.")) return;
+    setStartingHistory(true);
+    try {
+      await apiFetch<{ data: CreatedHistoryBaseline[] }>("/inventory/history-baseline", token, { method: "POST" });
+      toast.success("Titik awal histori barang berhasil disimpan.");
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setStartingHistory(false);
     }
   }
 
@@ -132,6 +167,26 @@ export default function HistoriBarangPage() {
         </div>
       </div>
 
+      {baselineReady ? (
+        <div className="rounded-lg border border-border/60 bg-muted/30 px-4 py-3 text-sm text-muted-foreground">
+          Histori dimulai {formatTanggal(baseline!.startedAt.slice(0, 10))} dengan saldo awal{" "}
+          <span className="font-semibold text-foreground">{gram(Number(baseline!.openingWeight))}</span>. Tanggal sebelumnya belum dicatat.
+        </div>
+      ) : !loading ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div>
+            <p className="font-medium">Titik awal histori belum ditetapkan</p>
+            <p className="text-sm text-muted-foreground">
+              Pastikan stok sudah sesuai hasil opname. Histori akan dimulai dari saldo stok saat ini; tanggal sebelumnya tidak ditampilkan.
+            </p>
+          </div>
+          <Button type="button" disabled={startingHistory} onClick={startHistory}>
+            {startingHistory ? <Loader2 className="size-4 animate-spin" /> : null}
+            Mulai Histori dari Stok Saat Ini
+          </Button>
+        </Card>
+      ) : null}
+
       {/* Tabel Desktop */}
       <Card className="hidden overflow-x-auto md:block">
         <table className="w-full text-sm">
@@ -142,6 +197,7 @@ export default function HistoriBarangPage() {
               <th className="p-3 text-right">Berat Penjualan</th>
               <th className="p-3 text-right">Stok Masuk</th>
               <th className="p-3 text-right">Stok Keluar</th>
+              <th className="p-3 text-right">Penyesuaian</th>
               <th className="p-3 text-right">Berat Pembelian</th>
               <th className="p-3 text-right">Stok Akhir</th>
               <th className="p-3 text-right">Detail</th>
@@ -150,13 +206,13 @@ export default function HistoriBarangPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                <td colSpan={9} className="p-8 text-center text-muted-foreground">
                   <Loader2 className="mx-auto size-5 animate-spin" />
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-8 text-center text-muted-foreground">
+                <td colSpan={9} className="p-8 text-center text-muted-foreground">
                   <History className="mx-auto mb-1 size-8 opacity-40" />
                   Tidak ada data pada rentang tanggal ini.
                 </td>
@@ -191,6 +247,15 @@ export default function HistoriBarangPage() {
                       {r.outWeight > 0 ? `- ${gram(r.outWeight)}` : "0 g"}
                     </div>
                     {r.outValue > 0 && <div className="text-[11px] text-muted-foreground">{rupiah(r.outValue)}</div>}
+                  </td>
+                  <td className="p-3 text-right">
+                    <div className={(r.adjustWeight ?? 0) < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}>
+                      {(r.adjustWeight ?? 0) > 0
+                        ? `+ ${gram(r.adjustWeight ?? 0)}`
+                        : (r.adjustWeight ?? 0) < 0
+                          ? `- ${gram(Math.abs(r.adjustWeight ?? 0))}`
+                          : "0 g"}
+                    </div>
                   </td>
                   <td className="p-3 text-right">
                     <div className="font-medium text-emerald-600 dark:text-emerald-400">
@@ -271,6 +336,14 @@ export default function HistoriBarangPage() {
                 <div className="text-muted-foreground">Stok Keluar</div>
                 <div className="text-right text-rose-600">
                   {r.outWeight > 0 ? `- ${gram(r.outWeight)} (${rupiah(r.outValue)})` : "0 g"}
+                </div>
+                <div className="text-muted-foreground">Penyesuaian</div>
+                <div className={`text-right ${(r.adjustWeight ?? 0) < 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  {(r.adjustWeight ?? 0) > 0
+                    ? `+ ${gram(r.adjustWeight ?? 0)}`
+                    : (r.adjustWeight ?? 0) < 0
+                      ? `- ${gram(Math.abs(r.adjustWeight ?? 0))}`
+                      : "0 g"}
                 </div>
                 <div className="text-muted-foreground">Pembelian</div>
                 <div className="text-right text-emerald-600">

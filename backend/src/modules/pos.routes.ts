@@ -87,7 +87,7 @@ posRouter.post(
         let discount = D(0);
         let total = D(0);
         const lines: Prisma.SaleItemCreateWithoutSaleInput[] = [];
-        const moves: { itemId: string; qty: number }[] = [];
+        const moves: { itemId: string; qty: number; weight: Prisma.Decimal.Value }[] = [];
 
         for (const l of b.items) {
           const item = await tx.item.findUnique({ where: { id: l.itemId }, include: { purity: true } });
@@ -104,7 +104,7 @@ posRouter.post(
           subtotal = subtotal.add(lineSub);
           discount = discount.add(l.discount);
           total = total.add(lineTotal);
-          moves.push({ itemId: item.id, qty: l.qty });
+          moves.push({ itemId: item.id, qty: l.qty, weight: item.weight });
           lines.push({
             item: { connect: { id: item.id } },
             series: item.series,
@@ -140,7 +140,7 @@ posRouter.post(
         });
         await tx.stockMovement.createMany({
           data: moves.map((m) => ({
-            branchId, itemId: m.itemId, type: "PENJUALAN" as const, qty: m.qty, fromStatus: "READY" as const,
+            branchId, itemId: m.itemId, type: "PENJUALAN" as const, qty: m.qty, weightDelta: D(m.weight).mul(m.qty).negated(), fromStatus: "READY" as const,
             refType: "SALE", refId: created.id, userId: req.user!.id,
           })),
         });
@@ -224,7 +224,7 @@ posRouter.post(
         let totalWeight = D(0);
         let totalPrice = D(0);
         const lines: Prisma.PurchaseItemUncheckedCreateWithoutPurchaseInput[] = [];
-        const moves: { itemId: string; qty: number; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
+        const moves: { itemId: string; qty: number; weight: Prisma.Decimal.Value; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
 
         for (const l of b.items) {
           const si = saleItems.find((s) => s.id === l.saleItemId)!;
@@ -248,7 +248,7 @@ posRouter.post(
           totalQty += l.qty;
           totalWeight = totalWeight.add(D(si.weight).mul(l.qty));
           totalPrice = totalPrice.add(sub);
-          moves.push({ itemId: newItem.id, qty: l.qty, toStatus: l.targetStatus });
+          moves.push({ itemId: newItem.id, qty: l.qty, weight: si.weight, toStatus: l.targetStatus });
           lines.push({
             itemId: newItem.id,
             refSaleItemId: si.id,
@@ -278,7 +278,7 @@ posRouter.post(
         });
         await tx.stockMovement.createMany({
           data: moves.map((m) => ({
-            branchId, itemId: m.itemId, type: "PEMBELIAN" as const, qty: m.qty, toStatus: m.toStatus,
+            branchId, itemId: m.itemId, type: "PEMBELIAN" as const, qty: m.qty, weightDelta: D(m.weight).mul(m.qty), toStatus: m.toStatus,
             refType: "PURCHASE", refId: created.id, userId: req.user!.id,
           })),
         });
@@ -326,7 +326,7 @@ posRouter.post(
         let totalWeight = D(0);
         let totalPrice = D(0);
         const lines: Prisma.PurchaseItemUncheckedCreateWithoutPurchaseInput[] = [];
-        const moves: { itemId: string; qty: number; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
+        const moves: { itemId: string; qty: number; weight: Prisma.Decimal.Value; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
 
         for (const l of b.items) {
           const [purity, type] = await Promise.all([
@@ -354,7 +354,7 @@ posRouter.post(
           totalQty += l.qty;
           totalWeight = totalWeight.add(D(l.weight).mul(l.qty));
           totalPrice = totalPrice.add(sub);
-          moves.push({ itemId: item.id, qty: l.qty, toStatus: l.targetStatus });
+          moves.push({ itemId: item.id, qty: l.qty, weight: l.weight, toStatus: l.targetStatus });
           lines.push({
             itemId: item.id,
             weight: l.weight,
@@ -388,6 +388,7 @@ posRouter.post(
             itemId: m.itemId,
             type: "PEMBELIAN" as const,
             qty: m.qty,
+            weightDelta: D(m.weight).mul(m.qty),
             toStatus: m.toStatus,
             refType: "PURCHASE",
             refId: created.id,
@@ -439,7 +440,7 @@ posRouter.post(
         let totalWeight = D(0);
         let totalPrice = D(0);
         const lines: Prisma.PurchaseItemUncheckedCreateWithoutPurchaseInput[] = [];
-        const moves: { itemId: string; qty: number; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
+        const moves: { itemId: string; qty: number; weight: Prisma.Decimal.Value; toStatus: "CUCI_POLES" | "LEBUR" }[] = [];
 
         for (const l of b.items) {
           const [purity, type] = await Promise.all([
@@ -460,7 +461,7 @@ posRouter.post(
           totalQty += l.qty;
           totalWeight = totalWeight.add(D(l.weight).mul(l.qty));
           totalPrice = totalPrice.add(sub);
-          moves.push({ itemId: item.id, qty: l.qty, toStatus: l.targetStatus });
+          moves.push({ itemId: item.id, qty: l.qty, weight: l.weight, toStatus: l.targetStatus });
           lines.push({
             itemId: item.id, weight: l.weight, qty: l.qty, buyPricePerGram: l.buyPricePerGram,
             deduction: l.deduction, subtotal: sub, targetStatus: l.targetStatus,
@@ -476,7 +477,7 @@ posRouter.post(
         });
         await tx.stockMovement.createMany({
           data: moves.map((m) => ({
-            branchId, itemId: m.itemId, type: "PEMBELIAN" as const, qty: m.qty, toStatus: m.toStatus,
+            branchId, itemId: m.itemId, type: "PEMBELIAN" as const, qty: m.qty, weightDelta: D(m.weight).mul(m.qty), toStatus: m.toStatus,
             refType: "PURCHASE", refId: created.id, userId: req.user!.id,
           })),
         });
@@ -530,7 +531,7 @@ posRouter.post(
         let totalWeight = D(0);
         let totalPrice = D(0);
         const lines: Prisma.PurchaseItemUncheckedCreateWithoutPurchaseInput[] = [];
-        const moves: { itemId: string; qty: number; toStatus: "READY" | "CUCI_POLES" | "LEBUR" }[] = [];
+        const moves: { itemId: string; qty: number; weight: Prisma.Decimal.Value; toStatus: "READY" | "CUCI_POLES" | "LEBUR" }[] = [];
 
         for (const l of b.items) {
           let itemId: string;
@@ -582,7 +583,7 @@ posRouter.post(
           totalQty += l.qty;
           totalWeight = totalWeight.add(D(weight).mul(l.qty));
           totalPrice = totalPrice.add(sub);
-          moves.push({ itemId, qty: l.qty, toStatus: status });
+          moves.push({ itemId, qty: l.qty, weight, toStatus: status });
           lines.push({
             itemId,
             weight,
@@ -616,6 +617,7 @@ posRouter.post(
             itemId: m.itemId,
             type: "PEMBELIAN" as const,
             qty: m.qty,
+            weightDelta: D(m.weight).mul(m.qty),
             toStatus: m.toStatus,
             refType: "PURCHASE",
             refId: created.id,

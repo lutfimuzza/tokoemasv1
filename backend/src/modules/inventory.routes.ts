@@ -62,6 +62,61 @@ function parseJakartaDayStart(ymd: string) {
   return new Date(`${ymd}T00:00:00.000+07:00`);
 }
 
+function movementWeightDelta(m: { type: string; qty: number; weightDelta: Prisma.Decimal | null; note?: string | null; item: { weight: Prisma.Decimal } }) {
+  if (m.weightDelta !== null) return Number(m.weightDelta);
+  const weight = Number(m.item.weight) * m.qty;
+  if (m.type === "MASUK" || m.type === "PEMBELIAN") return weight;
+  if (m.type === "PENJUALAN" || m.type === "KELUAR") return -weight;
+  const shrinkage = m.note?.match(/Susut\s+([\d.]+)\s*g/i);
+  if (shrinkage) return -Number(shrinkage[1]);
+  const increase = m.note?.match(/Selisih\s+\+([\d.]+)\s*g/i);
+  if (increase) return Number(increase[1]);
+  return 0;
+}
+
+inventoryRouter.post(
+  "/history-baseline",
+  requirePermission("/inventori/histori"),
+  asyncHandler(async (req, res) => {
+    const headerBranchId = String(req.headers["x-branch-id"] ?? "").trim();
+    const allBranches = req.user!.roleCode === "SUPERADMIN" && (!headerBranchId || headerBranchId === "ALL");
+    const branchIds = allBranches
+      ? (await prisma.branch.findMany({ select: { id: true } })).map((b) => b.id)
+      : [await getWriteBranchId(req)];
+    if (!branchIds.length) throw new HttpError(422, "Belum ada cabang aktif untuk memulai histori");
+
+    const now = new Date();
+    const baselines = await prisma.$transaction(async (tx) => {
+      const existing = await tx.inventoryHistoryBaseline.findMany({
+        where: { branchId: { in: branchIds } },
+        select: { branchId: true },
+      });
+      const existingIds = new Set(existing.map((b) => b.branchId));
+      const created = [];
+      for (const branchId of branchIds) {
+        if (existingIds.has(branchId)) continue;
+        const items = await tx.item.findMany({
+          where: { branchId, stock: { gt: 0 } },
+          select: { totalWeight: true, purity: { select: { sellPrice: true } } },
+        });
+        const openingWeight = items.reduce((sum, item) => sum.add(item.totalWeight), D(0));
+        const openingValue = items.reduce(
+          (sum, item) => sum.add(item.totalWeight.mul(item.purity.sellPrice)),
+          D(0)
+        );
+        created.push(
+          await tx.inventoryHistoryBaseline.create({
+            data: { branchId, startedAt: now, openingWeight, openingValue },
+          })
+        );
+      }
+      return created;
+    });
+
+    res.status(201).json({ success: true, data: baselines });
+  })
+);
+
 inventoryRouter.get(
   "/daily-history",
   requirePermission("/inventori/histori"),
@@ -72,19 +127,46 @@ inventoryRouter.get(
     const fromKey = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from ?? "")) ? String(req.query.from) : defaultFromKey;
     const toKey = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to ?? "")) ? String(req.query.to) : todayKey;
 
-    const fromDate = parseJakartaDayStart(fromKey <= toKey ? fromKey : toKey);
+    const requestedFromKey = fromKey <= toKey ? fromKey : toKey;
     const actualToKey = fromKey <= toKey ? toKey : fromKey;
-    const actualFromKey = fromKey <= toKey ? fromKey : toKey;
+    const activeBranches = branchId
+      ? [{ id: branchId }]
+      : await prisma.branch.findMany({ select: { id: true } });
+    const baselines = await prisma.inventoryHistoryBaseline.findMany({
+      where: { branchId: { in: activeBranches.map((branch) => branch.id) } },
+      orderBy: { startedAt: "asc" },
+    });
+    const baselineByBranch = new Map(baselines.map((baseline) => [baseline.branchId, baseline]));
+    const baselineReady = activeBranches.length > 0 && activeBranches.every((branch) => baselineByBranch.has(branch.id));
+    if (!baselineReady) {
+      res.json({ success: true, data: [], baseline: null, baselineReady: false });
+      return;
+    }
 
-    const [activeItems, movements] = await Promise.all([
-      prisma.item.findMany({
-        where: { ...(branchId ? { branchId } : {}), stock: { gt: 0 } },
-        select: { totalWeight: true, purity: { select: { sellPrice: true } } },
+    const latestBaselineAt = baselines.reduce(
+      (latest, baseline) => (baseline.startedAt > latest ? baseline.startedAt : latest),
+      baselines[0].startedAt
+    );
+    const baselineDate = toJakartaDateKey(latestBaselineAt);
+    const actualFromKey = requestedFromKey < baselineDate ? baselineDate : requestedFromKey;
+    const branchIds = activeBranches.map((branch) => branch.id);
+    const [rebaseMovements, movements] = await Promise.all([
+      prisma.stockMovement.findMany({
+        where: {
+          branchId: { in: branchIds },
+          createdAt: {
+            gte: baselines[0].startedAt,
+            lt: latestBaselineAt,
+          },
+        },
+        include: {
+          item: { select: { weight: true, purity: { select: { sellPrice: true } } } },
+        },
       }),
       prisma.stockMovement.findMany({
         where: {
-          ...(branchId ? { branchId } : {}),
-          createdAt: { gte: fromDate },
+          branchId: { in: branchIds },
+          createdAt: { gt: latestBaselineAt },
         },
         include: {
           item: { select: { id: true, code: true, series: true, weight: true, purity: { select: { code: true, sellPrice: true } } } },
@@ -93,6 +175,34 @@ inventoryRouter.get(
         orderBy: { createdAt: "desc" },
       }),
     ]);
+
+    let openingBaselineWeight = D(0);
+    let openingBaselineValue = D(0);
+    for (const baseline of baselines) {
+      openingBaselineWeight = openingBaselineWeight.add(baseline.openingWeight);
+      openingBaselineValue = openingBaselineValue.add(baseline.openingValue);
+    }
+    for (const movement of rebaseMovements) {
+      if (!movement.branchId) continue;
+      const baseline = baselineByBranch.get(movement.branchId);
+      if (!baseline || movement.createdAt < baseline.startedAt) continue;
+      const delta = movementWeightDelta(movement);
+      openingBaselineWeight = openingBaselineWeight.add(delta);
+      openingBaselineValue = openingBaselineValue.add(delta * Number(movement.item.purity.sellPrice));
+    }
+    if (actualToKey < baselineDate) {
+      res.json({
+        success: true,
+        data: [],
+        baseline: {
+          startedAt: latestBaselineAt.toISOString(),
+          openingWeight: Number(openingBaselineWeight.toFixed(3)),
+          openingValue: Math.round(Number(openingBaselineValue)),
+        },
+        baselineReady: true,
+      });
+      return;
+    }
 
     const saleIds = [...new Set(movements.filter((m) => m.refType === "SALE" && m.refId).map((m) => m.refId!))];
     const purchaseIds = [...new Set(movements.filter((m) => m.refType === "PURCHASE" && m.refId).map((m) => m.refId!))];
@@ -201,39 +311,23 @@ inventoryRouter.get(
       return entry;
     };
 
-    const parseStatusDelta = (note?: string | null) => {
-      if (!note) return 0;
-      const susut = note.match(/Susut\s+([\d.]+)\s*g/i);
-      if (susut) return -Number(susut[1]);
-      const selisih = note.match(/Selisih\s+\+([\d.]+)\s*g/i);
-      if (selisih) return Number(selisih[1]);
-      return 0;
-    };
-
-    let afterRangeDelta = 0;
-    let afterRangeValueDelta = 0;
+    let beforeRangeDelta = 0;
+    let beforeRangeValueDelta = 0;
 
     for (const m of movements) {
       const k = toJakartaDateKey(m.createdAt);
-      const w = Number(m.item.weight) * m.qty;
+      const net = movementWeightDelta(m);
+      const w = net === 0 ? Number(m.item.weight) * m.qty : Math.abs(net);
       const sellPrice = Number(m.item.purity.sellPrice ?? 0);
       const estVal = w * sellPrice;
-      const net =
-        m.type === "MASUK" || m.type === "PEMBELIAN"
-          ? w
-          : m.type === "PENJUALAN" || m.type === "KELUAR"
-            ? -w
-            : m.type === "UBAH_STATUS"
-              ? parseStatusDelta(m.note)
-              : 0;
       const netVal = net * sellPrice;
 
-      if (k > actualToKey) {
-        afterRangeDelta += net;
-        afterRangeValueDelta += netVal;
+      if (k < actualFromKey) {
+        beforeRangeDelta += net;
+        beforeRangeValueDelta += netVal;
         continue;
       }
-      if (k < actualFromKey) continue;
+      if (k > actualToKey) continue;
 
       const d = ensureDay(k);
       const sale = m.refType === "SALE" && m.refId ? saleMap.get(m.refId) : undefined;
@@ -282,7 +376,10 @@ inventoryRouter.get(
         d.adjustWeight += net;
         d.adjustValue += netVal;
         amount = Math.round(Math.abs(netVal));
-        subType = `Ubah Status (${m.fromStatus ?? "-"} → ${m.toStatus ?? "-"})`;
+        subType =
+          m.fromStatus === m.toStatus
+            ? "Penyesuaian Berat"
+            : `Ubah Status (${m.fromStatus ?? "-"} → ${m.toStatus ?? "-"})`;
       }
 
       d.details.push({
@@ -296,7 +393,7 @@ inventoryRouter.get(
         itemSeries: m.item.series,
         purityCode: m.item.purity.code,
         qty: m.qty,
-        unitWeight: Number(m.item.weight),
+        unitWeight: m.type === "UBAH_STATUS" ? Number(m.item.weight) : Number((w / m.qty).toFixed(3)),
         totalWeight: Number(w.toFixed(3)),
         amount,
         userName: m.user.name,
@@ -304,22 +401,18 @@ inventoryRouter.get(
       });
     }
 
-    const currentTotalWeight = activeItems.reduce((s, it) => s + Number(it.totalWeight), 0);
-    const currentTotalValue = activeItems.reduce((s, it) => s + Number(it.totalWeight) * Number(it.purity.sellPrice), 0);
-    let runningClosing = currentTotalWeight - afterRangeDelta;
-    let runningClosingValue = currentTotalValue - afterRangeValueDelta;
-
-    const rowsDesc = [...dayKeys].reverse().map((date) => {
+    let runningWeight = Number(openingBaselineWeight) + beforeRangeDelta;
+    let runningValue = Number(openingBaselineValue) + beforeRangeValueDelta;
+    const rowsAsc = dayKeys.map((date) => {
       const d = ensureDay(date);
-      const closingWeight = Number(runningClosing.toFixed(3));
-      const dayNet = d.inWeight + d.purchaseWeight - d.salesWeight - d.outWeight + d.adjustWeight;
-      const openingWeight = Number((closingWeight - dayNet).toFixed(3));
-      runningClosing = openingWeight;
-
-      const closingValue = Math.round(runningClosingValue);
+      const openingWeight = Number(runningWeight.toFixed(3));
+      const openingValue = Math.round(runningValue);
       const dayValueNet = d.inValue + d.purchaseEstValue - d.salesEstValue - d.outValue + d.adjustValue;
-      const openingValue = Math.round(closingValue - dayValueNet);
-      runningClosingValue = openingValue;
+      const dayNet = d.inWeight + d.purchaseWeight - d.salesWeight - d.outWeight + d.adjustWeight;
+      const closingWeight = Number((runningWeight + dayNet).toFixed(3));
+      const closingValue = Math.round(runningValue + dayValueNet);
+      runningWeight = closingWeight;
+      runningValue += dayValueNet;
 
       return {
         date,
@@ -346,7 +439,16 @@ inventoryRouter.get(
       };
     });
 
-    res.json({ success: true, data: rowsDesc });
+    res.json({
+      success: true,
+      data: rowsAsc.reverse(),
+      baseline: {
+        startedAt: latestBaselineAt.toISOString(),
+        openingWeight: Number(openingBaselineWeight.toFixed(3)),
+        openingValue: Math.round(Number(openingBaselineValue)),
+      },
+      baselineReady: true,
+    });
   })
 );
 
@@ -364,12 +466,22 @@ inventoryRouter.post(
     const b = req.body as z.infer<typeof qtyBody>;
     const branchId = await getWriteBranchId(req);
     const item = await prisma.$transaction(async (tx) => {
-      const target = await tx.item.findUniqueOrThrow({ where: { id: b.itemId }, select: { branchId: true, status: true } });
+      const target = await tx.item.findUniqueOrThrow({ where: { id: b.itemId }, select: { branchId: true, status: true, weight: true } });
       if (target.status === "LEBUR") throw new HttpError(422, "Barang berstatus Lebur tidak dapat ditambah ke stok");
       if (target.branchId && target.branchId !== branchId) throw new HttpError(403, "Barang bukan milik cabang ini");
       const updated = await adjustStock(tx, b.itemId, b.qty);
       await tx.stockMovement.create({
-        data: { branchId: updated.branchId ?? branchId, itemId: b.itemId, type: "MASUK", qty: b.qty, toStatus: updated.status, refType: "MANUAL", note: b.note, userId: req.user!.id },
+        data: {
+          branchId: updated.branchId ?? branchId,
+          itemId: b.itemId,
+          type: "MASUK",
+          qty: b.qty,
+          weightDelta: D(target.weight).mul(b.qty),
+          toStatus: updated.status,
+          refType: "MANUAL",
+          note: b.note,
+          userId: req.user!.id,
+        },
       });
       return tx.item.findUniqueOrThrow({ where: { id: b.itemId }, include: itemInclude });
     });
@@ -389,7 +501,17 @@ inventoryRouter.post(
       if (target.branchId && target.branchId !== branchId) throw new HttpError(403, "Barang bukan milik cabang ini");
       const updated = await adjustStock(tx, b.itemId, -b.qty);
       await tx.stockMovement.create({
-        data: { branchId: updated.branchId ?? branchId, itemId: b.itemId, type: "KELUAR", qty: b.qty, fromStatus: updated.status, refType: "MANUAL", note: b.note, userId: req.user!.id },
+        data: {
+          branchId: updated.branchId ?? branchId,
+          itemId: b.itemId,
+          type: "KELUAR",
+          qty: b.qty,
+          weightDelta: D(updated.weight).mul(b.qty).negated(),
+          fromStatus: updated.status,
+          refType: "MANUAL",
+          note: b.note,
+          userId: req.user!.id,
+        },
       });
       return tx.item.findUniqueOrThrow({ where: { id: b.itemId }, include: itemInclude });
     });
@@ -513,6 +635,7 @@ inventoryRouter.post(
               itemId: item.id,
               type: "KELUAR",
               qty: b.qty,
+              weightDelta: D(item.weight).mul(b.qty).negated(),
               fromStatus: item.status,
               toStatus: "LEBUR",
               refType: "MANUAL",
@@ -644,6 +767,7 @@ inventoryRouter.post(
             itemId: targetId,
             type: "UBAH_STATUS",
             qty: b.qty,
+            weightDelta: targetWeight.sub(item.weight).mul(b.qty),
             fromStatus: item.status,
             toStatus: b.toStatus,
             refType: "MANUAL",

@@ -103,7 +103,17 @@ itemsRouter.post(
           });
           if (b.stock > 0)
             await tx.stockMovement.create({
-              data: { branchId, itemId: created.id, type: "MASUK", qty: b.stock, toStatus: b.status, refType: "MANUAL", note: "Stok awal", userId: req.user!.id },
+              data: {
+                branchId,
+                itemId: created.id,
+                type: "MASUK",
+                qty: b.stock,
+                weightDelta: D(b.weight).mul(b.stock),
+                toStatus: b.status,
+                refType: "MANUAL",
+                note: "Stok awal",
+                userId: req.user!.id,
+              },
             });
           return created;
         })
@@ -129,11 +139,30 @@ itemsRouter.put(
     if (branchId && old.branchId !== branchId) throw new HttpError(403, "Barang bukan milik cabang ini");
     const image = req.file ? await saveImage(req.file, { folder: "items" }) : undefined;
     try {
-      // Kode barang tidak berubah walau kadar/jenis diganti (kode adalah identitas permanen).
-      const item = await prisma.item.update({
-        where: { id },
-        data: { ...b, ...(image ? { image } : {}), totalWeight: D(b.weight).mul(old.stock) },
-        include: itemInclude,
+      const item = await prisma.$transaction(async (tx) => {
+        const updated = await tx.item.update({
+          where: { id },
+          data: { ...b, ...(image ? { image } : {}), totalWeight: D(b.weight).mul(old.stock) },
+          include: itemInclude,
+        });
+        const weightDelta = D(b.weight).sub(old.weight).mul(old.stock);
+        if (!weightDelta.isZero() && old.stock > 0) {
+          await tx.stockMovement.create({
+            data: {
+              branchId: old.branchId,
+              itemId: old.id,
+              type: "UBAH_STATUS",
+              qty: old.stock,
+              weightDelta,
+              fromStatus: old.status,
+              toStatus: old.status,
+              refType: "MANUAL",
+              note: `Penyesuaian berat ${old.weight.toFixed(3)} → ${D(b.weight).toFixed(3)} g`,
+              userId: req.user!.id,
+            },
+          });
+        }
+        return updated;
       });
       if (image) await cleanupImage(old.image, id);
       res.json({ success: true, data: item });
@@ -153,8 +182,18 @@ itemsRouter.delete(
     const item = await prisma.item.findUniqueOrThrow({ where: { id } });
     if (branchId && item.branchId !== branchId) throw new HttpError(403, "Barang bukan milik cabang ini");
     await prisma.$transaction(async (tx) => {
+      if (item.stock > 0) throw new HttpError(409, "Barang masih memiliki stok. Keluarkan stok sebelum menghapus barang.");
       const [s, p] = await Promise.all([tx.saleItem.count({ where: { itemId: id } }), tx.purchaseItem.count({ where: { itemId: id } })]);
       if (s + p > 0) throw new HttpError(409, "Barang sudah memiliki riwayat transaksi dan tidak dapat dihapus");
+      if (item.branchId) {
+        const baseline = await tx.inventoryHistoryBaseline.findUnique({ where: { branchId: item.branchId } });
+        if (baseline) {
+          const movements = await tx.stockMovement.count({
+            where: { itemId: id, createdAt: { gt: baseline.startedAt } },
+          });
+          if (movements > 0) throw new HttpError(409, "Barang sudah memiliki histori stok dan tidak dapat dihapus");
+        }
+      }
       await tx.stockMovement.deleteMany({ where: { itemId: id } });
       await tx.item.delete({ where: { id } });
     });
